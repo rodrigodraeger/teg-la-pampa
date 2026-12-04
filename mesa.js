@@ -524,6 +524,12 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     if (e.cara === 'barba') { c(bola, pelo, [0, 8.8, 15], [6, 1.6, 2]); c(bola, pelo, [0, 4, 9], [12, 8.5, 9]); }
     c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), pelo, [0, 15, -1], [15.8, 16.5, 16.8], [-0.3, 0, 0]);
     c(bola, pelo, [0, 11, -6], [14, 11, 11]);
+    // mechones en la nuca y los costados, en dos tonos: de espaldas se lee pelo y no una bola lisa
+    const mechon = new THREE.MeshStandardMaterial({ color: new THREE.Color(e.pelo).multiplyScalar(0.78), roughness: 0.95 });
+    for (let k = 0; k < 9; k++) {
+      const a = Math.PI * (0.55 + k * 0.1125), r = 14.2 + (k % 2) * 0.8;
+      c(bola, k % 2 ? mechon : pelo, [Math.sin(a) * r, 9 + (k % 3) * 3.2, Math.cos(a) * r - 3], [3.6, 6.5, 3.2], [0.25 * Math.cos(a), a, 0]);
+    }
     if (e.mujer) [-1, 1].forEach(s => c(bola, pelo, [s * 13.8, 9, 2], [3.2, e.peinado === 'melena' ? 14 : 9, 7]));
     if (e.peinado === 'melena') c(bola, pelo, [0, 4, -7], [15.5, 20, 9]);
     if (e.peinado === 'trenza') for (let k = 0; k < 7; k++) c(bola, pelo, [0, 4 - k * 5.2, -14 - k * 0.8], [4.2 - k * 0.25, 3.6, 3.8]);
@@ -563,7 +569,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     }
     const marca = (x, y, z, padre = cadera) => { const o = new THREE.Object3D(); o.position.set(x, y, z); padre.add(o); return o; };
     const hombroDer = marca(-35, 64, 2), hombroIzq = marca(35, 64, 2);
-    const labios = marca(0, 7, 18, cabeza), tope = marca(0, 42, 0, cabeza);
+    const labios = marca(0, 7, 18, cabeza), tope = marca(0, 42, 0, cabeza), pecho = marca(0, 58, 10);
     const apoyoDer = new THREE.Object3D(), apoyoIzq = new THREE.Object3D();
     apoyoDer.position.set(-30, 5 + HUNDIDA, 36); apoyoIzq.position.set(32, 5 + HUNDIDA, 32); grupo.add(apoyoDer, apoyoIzq);
     soldar(cadera, [torso]); soldar(cabeza, [boca, ...cejas.map(x => x.m)]); soldar(grupo);
@@ -571,7 +577,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     let parpadeo = 0, proximo = 2000, gesto = 'neutro', hasta = 0;
     const cara = { ceja: 0, tuerce: 0, boca: 0.15 };
     return {
-      grupo, hombroDer, hombroIzq, apoyoDer, apoyoIzq, labios, tope, mate, cuaderno, pensando: false, sorbo: false,
+      grupo, hombroDer, hombroIzq, apoyoDer, apoyoIzq, labios, tope, pecho, mate, cuaderno, pensando: false, sorbo: false,
       gesto(tipo, ms) { gesto = tipo; hasta = performance.now() + ms; },
       // se inclina hacia donde estira la mano, la sigue con la cabeza, respira, parpadea y pone la cara de lo que le pasa
       actualizar(destino, estira, ahora, dt) {
@@ -622,7 +628,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   };
   function sumarBrazo(a, estilo, asiento) {
     const e = { ...estilo, escala: ESCALA * (estilo.alto || 1) }, lugar = ASIENTOS[asiento];
-    const B = { a, asiento, lugar, objetivo: null, cerrar: false, ultimo: 0, der: crearBrazo(e), ritual: null, proximo: performance.now() + 4000 + Math.random() * 8000 };
+    const B = { a, asiento, lugar, objetivo: null, cerrar: false, ultimo: 0, der: crearBrazo(e), ritual: null, velo: 1, mallas: null, proximo: performance.now() + 4000 + Math.random() * 8000 };
     B.persona = crearPersona(asiento === 'sur' ? { ...e, pelo: e.piel, tinta: e.manga, panuelo: e.manga } : e);
     const g = B.persona.grupo;
     // sentada en una silla más baja que la mesa: asoma de la cintura para arriba, como alguien que juega de verdad
@@ -652,6 +658,25 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     s.position.set(p.x, piso + 0.5, p.z);
     s.scale.set(26 + alto * 0.35, 1, 22 + alto * 0.3);
     s.material.opacity = 0.55 * Math.max(0, 1 - alto / 140);
+  }
+  // quien queda entre la cámara y el tablero se vuelve casi transparente; cada persona lleva sus propios materiales para eso
+  const ESQ = [V(borde.x0, Y, borde.z0), V(borde.x1, Y, borde.z0), V(borde.x0, Y, borde.z1), V(borde.x1, Y, borde.z1)];
+  function cajaTablero() {
+    const ps = ESQ.map(p => p.clone().project(camara));
+    return { x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) };
+  }
+  function velar(B, caja, dt) {
+    const P = B.persona, lejos = camara.position.distanceTo(controles.target);
+    const tapa = [P.pecho, P.tope].some(o => {
+      const w = o.getWorldPosition(V(0, 0, 0)), q = w.clone().project(camara);
+      return q.z < 1 && q.x > caja.x0 && q.x < caja.x1 && q.y > caja.y0 && q.y < caja.y1 && camara.position.distanceTo(w) < lejos;
+    });
+    B.velo += ((tapa ? 0.22 : 1) - B.velo) * (1 - Math.exp(-dt * 6));    if (!B.mallas) {
+      B.mallas = [];
+      [P.grupo, B.der.grupo, B.izq && B.izq.grupo, B.vara].forEach(o => o && o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); B.mallas.push(m); } }));
+    }
+    const ve = B.velo < 0.99;
+    B.mallas.forEach(m => { m.material.transparent = ve; m.material.opacity = B.velo; m.material.depthWrite = !ve; });
   }
   const suave = k => k * k * (3 - 2 * k);
   const tramo = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -701,6 +726,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       if (k >= 1) { const l = viaje.listo; viaje = null; l(); }
     }
 
+    const caja = cajaTablero();
     brazos.forEach(B => {
       B.vara.visible = false;
       if (!B.der.grupo.visible) { B.sombraDer.visible = false; if (B.sombraIzq) B.sombraIzq.visible = false; return; }
@@ -746,6 +772,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
           else if (!B.ritual) P.mate.position.copy(P.mate.reposo);
         }
       }
+      if (B.asiento !== 'sur') velar(B, caja, dt);
     });
 
     // la neblina se mide desde donde está la cámara: con la vista general más lejos, tapaba el tablero entero
@@ -778,8 +805,6 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     paso, tirarDados, soltarCarta, efecto, tocar, crearBrazo, sumarBrazo, moverCamara,
     gesto(a, tipo, ms = 2500) { const B = brazos.find(x => x.a === a); if (B) B.persona.gesto(tipo, ms); },
     pensar(a, si) { const B = brazos.find(x => x.a === a); if (B) B.persona.pensando = si; },
-    // dónde quedan las cabezas de quienes están a la vista, para que la cámara las encuadre
-    cabezas: () => brazos.filter(B => B.persona.grupo.visible).map(B => B.persona.tope.getWorldPosition(V(0, 0, 0))),
     get viento() { return viento; },
     get ocupada() { return !!viaje; },
     set sonido(f) { sonidoDados = f; },

@@ -301,7 +301,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const escena = new THREE.Scene();
   escena.background = new THREE.Color('#3E3226');
   const camara = new THREE.PerspectiveCamera(38, 1, 5, 4000);
-  camara.position.set(-40, 505, 450);
+  camara.position.set(-30, 600, 360);
   const controles = new OrbitControls(camara, lienzo);
   controles.target.set(0, 0, 15);
   controles.enableDamping = true;
@@ -825,6 +825,9 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const sopla = mesa.viento;
     fichas.forEach((f, i) => { f.g.rotation.z = sopla ? Math.sin(ahora / 90 + i) * 0.14 * sopla : 0; });
     marcar(ahora);
+    // de lejos los números son ruido: quedan los tuyos, los de 5 o más, los que están en juego y el que señalás
+    const general = camara.position.distanceTo(controles.target) > VISTA.pos.distanceTo(VISTA.mira) * 0.8;
+    fichas.forEach((f, i) => { f.cartel.visible = !general || E.dueno[i] === E.humano || E.tropas[i] >= 5 || i === E.sel || i === sobre || marcas[i].aro.visible || marcas[i].flecha.visible; });
     controles.update();
     mesa.paso();
     renderer.render(escena, camara);
@@ -848,12 +851,13 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const i = locEn(ev);
     if (i >= 0) tocar(i, ev.shiftKey);
   });
-  let ultimoHover = 0;
+  let ultimoHover = 0, sobre = -1;
   const tip = $('#tip');
   lienzo.addEventListener('pointermove', ev => {
     if (performance.now() - ultimoHover < 70) return;
     ultimoHover = performance.now();
     const i = (abajo && ev.buttons) || E.lanzando ? -1 : locEn(ev);
+    sobre = i;
     if (i < 0) { tip.style.display = 'none'; return; }
     const d = E.dueno[i], r = lienzo.getBoundingClientRect();
     tip.innerHTML = `<b>${L[i].n}</b><br>Región ${L[i].r}<br>Población (OSM): ${miles(L[i].pob)}<br>${d < 0 ? 'Autónoma' : ALIANZAS[d].nombre}: ${E.tropas[i]} ejércitos<br>Limita con ${vec[i].length} localidades`;
@@ -861,7 +865,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     tip.style.left = Math.min(ev.clientX - r.left + 16, r.width - 270) + 'px';
     tip.style.top = (ev.clientY - r.top + 16) + 'px';
   });
-  lienzo.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+  lienzo.addEventListener('pointerleave', () => { tip.style.display = 'none'; sobre = -1; });
 
   function blancos() {
     if (E.sel < 0) return [];
@@ -918,37 +922,46 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   $('#c-acercar').onclick = () => acercar(0.7);
   $('#c-alejar').onclick = () => acercar(1.4);
   $('#c-general').onclick = () => { encuadrar(); mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 600); };
-  // la vista general se aleja lo justo para que entren el tablero entero y las caras de quienes juegan,
-  // debajo de la barra de arriba y fuera de la columna de la derecha
+  // la vista general se acerca lo más posible con el tablero entero entre la barra de arriba y la mesa de cartas;
+  // quienes juegan quedan en los bordes y, si alguien tapa, mesa.js lo vuelve transparente
   const DIR_VISTA = VISTA.pos.clone().sub(VISTA.mira).normalize();
   const ESQUINAS = [[T.x[0], T.z[0]], [T.x[nx - 1], T.z[0]], [T.x[0], T.z[ny - 1]], [T.x[nx - 1], T.z[ny - 1]]].map(([x, z]) => new THREE.Vector3(x, 0, z));
-  const MIRA_BASE = VISTA.mira.clone(), ADELANTE = DIR_VISTA.clone().setY(0).normalize().negate();
+  const MIRA_BASE = VISTA.mira.clone(), ADELANTE = DIR_VISTA.clone().setY(0).normalize().negate(), COSTADO = ADELANTE.clone().cross(ARRIBA);
   function encuadrar() {
     // abajo cuenta la mitad de la mesa de cartas: entre naipe y naipe se ve el tablero
-    const r = lienzo.getBoundingClientRect(), techo = $('#hud').offsetHeight + 12, libre = r.width - (r.width > 820 ? 320 : 12), piso = r.height - $('#abajo').offsetHeight * 0.5;
-    const caras = mesa.cabezas(), todos = [...ESQUINAS, ...caras], antes = camara.position.clone(), mira = new THREE.Vector3();
+    const r = lienzo.getBoundingClientRect(), techo = $('#hud').offsetHeight + 12, piso = r.height - $('#abajo').offsetHeight * 0.5;
+    const libre = r.width - (r.width > 820 ? 320 : 12);
+    const antes = camara.position.clone(), mira = new THREE.Vector3();
     const pantalla = p => { const q = p.clone().project(camara); return [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height]; };
-    const poner = (largo, corre) => { mira.copy(MIRA_BASE).addScaledVector(ADELANTE, corre); camara.position.copy(mira).addScaledVector(DIR_VISTA, largo); camara.lookAt(mira); camara.updateMatrixWorld(); };
-    // a cada distancia, el centro se corre hacia adelante o hacia atrás hasta que sobre lo mismo arriba que abajo
-    const centrar = largo => {
-      let a = -500, b = 500;
+    let corre = 0, lado = 0;
+    const poner = largo => { mira.copy(MIRA_BASE).addScaledVector(ADELANTE, corre).addScaledVector(COSTADO, lado); camara.position.copy(mira).addScaledVector(DIR_VISTA, largo); camara.lookAt(mira); camara.updateMatrixWorld(); };
+    // a cada distancia, el centro se corre hasta que sobre lo mismo arriba que abajo y lo mismo a la izquierda que antes de la columna
+    const balancear = (largo, eje, margen) => {
+      let a = -600, b = 600;
       for (let k = 0; k < 14; k++) {
-        const m = (a + b) / 2; poner(largo, m);
-        const ys = todos.map(p => pantalla(p)[1]);
-        if (Math.min(...ys) - techo < piso - Math.max(...ys)) a = m; else b = m;
+        const m = (a + b) / 2;
+        if (eje === 0) corre = m; else lado = m;
+        poner(largo);
+        if (margen(ESQUINAS.map(pantalla)) > 0) a = m; else b = m;
       }
-      return (a + b) / 2;
+      if (eje === 0) corre = (a + b) / 2; else lado = (a + b) / 2;
+    };
+    const centrar = largo => {
+      for (let n = 0; n < 2; n++) {
+        balancear(largo, 0, ps => (piso - Math.max(...ps.map(p => p[1]))) - (Math.min(...ps.map(p => p[1])) - techo));
+        balancear(largo, 1, ps => (Math.min(...ps.map(p => p[0])) - 10) - (libre - Math.max(...ps.map(p => p[0]))));
+      }
+      poner(largo);
     };
     const entra = largo => {
-      poner(largo, centrar(largo));
-      return ESQUINAS.every(p => { const [x, y] = pantalla(p); return x > 10 && x < r.width - 10 && y > techo && y < piso; })
-        && caras.every(p => { const [x, y] = pantalla(p); return x > 10 && x < libre && y > techo; });
+      centrar(largo);
+      return ESQUINAS.every(p => { const [x, y] = pantalla(p); return x > 10 && x < libre && y > techo && y < piso; });
     };
     let cerca = 300, lejos = 2400;
     for (let k = 0; k < 16; k++) { const m = (cerca + lejos) / 2; if (entra(m)) lejos = m; else cerca = m; }
-    const corre = centrar(lejos);
+    centrar(lejos);
     camara.position.copy(antes); camara.lookAt(controles.target); camara.updateMatrixWorld();
-    VISTA.mira.copy(MIRA_BASE).addScaledVector(ADELANTE, corre);
+    VISTA.mira.copy(MIRA_BASE).addScaledVector(ADELANTE, corre).addScaledVector(COSTADO, lado);
     VISTA.pos.copy(VISTA.mira).addScaledVector(DIR_VISTA, lejos);
     controles.maxDistance = Math.max(1100, lejos * 1.15);
   }
@@ -1068,16 +1081,10 @@ async function iniciar(THREE, OrbitControls, CANNON) {
 
   // ---------- tutorial: recorre la pantalla marcando cada parte ----------
   const PASOS = [
-    ['#mano .objetivo', 'Tu objetivo', `Esta carta es tu objetivo secreto. Ganás si lo cumplís o si llegás a ${META} localidades. Desde la ronda ${RONDA_SISMO_DESDE} puede llegar el sismo: corta la partida y gana quien tenga más localidades.`],
-    ['#hud', 'La barra de arriba', 'La ronda, de quién es el turno y en qué fase está. Al lado, cada Alianza con sus localidades, sus ejércitos y sus tarjetas. El borde verde y la palabra "juega" marcan a quien tiene el turno.'],
-    ['#acciones', 'Refuerzos', 'Al empezar tu turno recibís ejércitos: la mitad de tus localidades, como mínimo 3, más el bono de cada región que tengas completa. Tocá tus localidades en el mapa para ubicarlos; con Mayús van de a cinco. Este cuadro siempre dice qué hacer.'],
-    ['#acciones', 'Atacar', 'Tocá una localidad tuya con 2 ejércitos o más y después una vecina. La cámara va a la bandeja: arrastrá y soltá los dados. Se comparan de mayor a menor y el empate lo gana quien defiende. Si la dejás sin ejércitos la anexás y elegís cuántos pasan.'],
-    ['#cronica', 'La crónica', 'Lo que va pasando en la partida, lo último arriba. Cada línea lleva el ícono de la Alianza que jugó; las de la ronda van sin ícono. Lo que ganás y lo que te sacan aparece además en un cartel abajo a la izquierda.'],
-    ['#carta', 'La carta de la ronda', 'Cada ronda cae una carta de situación que cambia las reglas de esa ronda. Las dos primeras rondas son de neblina: solo se ataca a localidades autónomas.'],
-    ['#mano', 'Tarjetas de país', 'Si anexaste en tu turno, al terminar el ataque sacás una tarjeta. Si la localidad es tuya, suma 2 ejércitos ahí. Tres del mismo dibujo o tres distintos se canjean por ejércitos durante los refuerzos; con cinco es obligatorio.'],
-    ['#pactos', 'Pactos', `Podés proponerle a otra Alianza no atacarse durante ${RONDAS_PACTO} rondas. La IA acepta o no según cómo viene la partida. Cuando termina hay que esperar ${ESPERA_PACTO} rondas para proponerlo de nuevo.`],
-    ['#acciones', 'Reagrupar', 'Después del ataque pasás ejércitos entre localidades tuyas que sean vecinas y terminás el turno. Si te atacan, tirás vos los dados de defensa en la bandeja.'],
-    ['#b-menu', 'El menú', 'Acá están las opciones de la mesa, la música, el ritmo de la IA, las regiones con sus bonos y este tutorial otra vez.'],
+    ['#abajo', 'Tu objetivo y la mesa de cartas', `La carta que dice "Lo ves solo vos" es tu objetivo secreto: ganás si lo cumplís o si llegás a ${META} localidades. Desde la ronda ${RONDA_SISMO_DESDE} puede llegar el sismo, y gana quien tenga más. A la izquierda, la carta de la ronda cambia las reglas; a la derecha están tus tarjetas y los pactos.`],
+    ['#acciones', 'Refuerzos', 'Al empezar tu turno recibís ejércitos: la mitad de tus localidades, como mínimo 3, más el bono de cada región completa. Tocá tus localidades en el mapa para ubicarlos; con Mayús van de a cinco. Este cuadro siempre dice qué hacer, y debajo la crónica cuenta lo que pasa.'],
+    ['#acciones', 'Atacar', 'Tocá una localidad tuya con 2 ejércitos o más y después una vecina. Arrastrá y soltá los dados en la bandeja: se comparan de mayor a menor y el empate lo gana quien defiende. Si la dejás sin ejércitos la anexás, elegís cuántos pasan y al terminar sacás una tarjeta.'],
+    ['#hud', 'Reagrupar y el resto', 'Después del ataque pasás ejércitos entre localidades tuyas vecinas y terminás el turno. En esta barra está cada Alianza con sus localidades, ejércitos y tarjetas; "juega" marca de quién es el turno. En el menú están las opciones, las regiones con sus bonos y este tutorial otra vez.'],
   ];
   function tutorial(alTerminar) {
     const el = $('#tutorial');

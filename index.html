@@ -86,7 +86,7 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 .ficha-hud.sin-icono { grid-template-columns: auto; padding-left: 9px; }
 .ficha-hud.fuera { opacity: .5; }
 .ficha-hud span { font-size: 13px; white-space: nowrap; }
-.ficha-hud small { color: var(--texto-suave); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ficha-hud small { color: var(--texto-suave); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* a la derecha: qué hacer y, debajo, la crónica de la partida */
 #lado {
@@ -125,11 +125,11 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
   width: 108px; height: 152px; display: flex; flex-direction: column; gap: 3px;
   background: var(--madera-oscura); border: 1px solid var(--veta); border-radius: 6px; padding: 7px 8px;
 }
-.naipe .tipo { font-size: 12px; color: var(--texto-suave); }
+.naipe .tipo { font-size: 13px; color: var(--texto-suave); }
 .naipe svg { width: 42px; height: 42px; margin: 2px auto; display: block; }
 .naipe b { font-size: 14px; line-height: 1.15; }
-.naipe small { font-size: 12px; color: var(--texto-suave); line-height: 1.2; }
-.naipe .marca { margin-top: auto; font-size: 12px; color: var(--yerba); }
+.naipe small { font-size: 13px; color: var(--texto-suave); line-height: 1.2; }
+.naipe .marca { margin-top: auto; font-size: 13px; color: var(--yerba); }
 .naipe.ancha { width: 170px; height: auto; min-height: 152px; }
 .naipe.ancha b { font-size: 16px; }
 .naipe.ancha small { font-size: 13px; }
@@ -201,14 +201,14 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 /* ventanas bajas (media pantalla, notebook chica): la mesa de cartas se achica para que se vea el tablero y quienes juegan */
 @media (max-height: 700px) and (min-width: 821px) {
   #abajo { gap: 10px; padding: 6px 12px 8px; }
-  .grupo > small { font-size: 12px; }
+  .grupo > small { font-size: 13px; }
   .naipe { width: 84px; height: 112px; padding: 5px 6px; gap: 2px; }
   .naipe.ancha { width: 150px; min-height: 112px; }
   .naipe.ancha b { font-size: 14px; }
   .naipe svg { width: 28px; height: 28px; }
   #pactos { width: 210px; padding: 6px 8px; }
   #pactos p { font-size: 13px; margin-bottom: 1px; }
-  #pactos button { font-size: 12px; padding: 2px 6px; }
+  #pactos button { font-size: 13px; padding: 2px 6px; }
   #pactos .botones { gap: 4px; margin-top: 3px; }
 }
 @media (max-width: 820px) {
@@ -221,7 +221,7 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
   .ficha-hud { grid-template-columns: 22px 1fr; }
   .ficha-hud img { grid-row: auto; }
   .ficha-hud span { white-space: normal; line-height: 1.15; }
-  .ficha-hud small { grid-column: 1 / -1; font-size: 11px; }
+  .ficha-hud small { grid-column: 1 / -1; font-size: 12px; }
   .naipe.ancha b { font-size: 14px; }
   #lado { left: 8px; right: 8px; width: auto; top: auto; max-height: 26vh; gap: 4px; }
   #acciones { padding: 8px 10px; }
