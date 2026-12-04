@@ -80,7 +80,9 @@ async function iniciar(THREE, OrbitControls, CANNON) {
 
   function proponerPacto(b) {
     const a = E.humano;
-    if (reglas.proponerPacto(b)) {
+    const acepta = reglas.proponerPacto(b);
+    mesa.gesto(b, acepta ? 'contento' : 'enojado', 2200);
+    if (acepta) {
       anotar(`Pacto con ${ALIANZAS[b].corto} hasta tu turno de la ronda ${E.ronda + RONDAS_PACTO}: no se atacan.`, b);
       anunciar('Pacto', `${ALIANZAS[b].corto} acepta`, `No se atacan hasta tu turno de la ronda ${E.ronda + RONDAS_PACTO}.`);
       sonar('aceptar');
@@ -123,7 +125,11 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       sonar('dados');
     }
     const paso = resolverDados(o, t, A, B);
+    const u = E.ultimaTirada;
+    if (!paso && previo >= 0 && u.pa > u.pd) { mesa.gesto(previo, 'contento', 1600); mesa.gesto(a, 'enojado', 1400); }
     if (paso) {
+      mesa.gesto(a, 'contento', 2600);
+      if (previo >= 0) mesa.gesto(previo, 'enojado', 3000);
       const mueve = a === E.humano && !E.iaJugando && paso.tope > 1 ? await elegirCuantos(t, paso.tope) : paso.mueve;
       const r = anexar(o, t, mueve);
       golpe();
@@ -132,6 +138,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       const R = regionDe(t);
       if (a === E.humano && R.locs.every(i => E.dueno[i] === a)) avisar(`Completaste ${R.nombre}: <b>+${R.bonus}</b> ejércitos por turno mientras la tengas`);
       if (r.eliminada) {
+        mesa.gesto(previo, 'triste', 600000);
         if (r.cambiadas.includes(E.humano)) anunciar('Tu objetivo cambió', `Destruir a los ${ALIANZAS[a].corto}`, `Los ${ALIANZAS[a].nombre} destruyeron a tu blanco: ahora el blanco son ellos.`);
         anotar(`Los ${ALIANZAS[previo].nombre} quedaron sin localidades; sus tarjetas pasan a ${ALIANZAS[a].corto}.`, a);
       }
@@ -237,6 +244,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
 
   function terminar(ganador, motivo) {
     E.sel = -1;
+    TODAS.forEach(b => mesa.gesto(b, b === ganador ? 'contento' : 'triste', 600000));
     localStorage.removeItem(GUARDADA);
     if (ganador === E.humano) sonar('aplausos');
     $('#anuncio').classList.add('oculto');
@@ -260,6 +268,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   async function jugarIA() {
     const a = E.actual;
     E.iaJugando = true; actualizar();
+    mesa.pensar(a, true);
     await pausa();
     if (E.fase === 'refuerzos') {
       for (const [i] of iaColocar(a, nivel())) mesa.tocar(a, fichas[i].g.position);
@@ -273,12 +282,12 @@ async function iniciar(THREE, OrbitControls, CANNON) {
         if (E.ultimaTirada.conquista) anexadas++;
         await pausa();
       }
-      if (E.terminado) { E.iaJugando = false; actualizar(); return; }
+      if (E.terminado) { E.iaJugando = false; mesa.pensar(a, false); actualizar(); return; }
       pasarFase();
     }
     for (const [, t] of iaReagrupar(a)) mesa.tocar(a, fichas[t].g.position);
     if (E.golpes) avisar(`${E.nombres[a]}, de ${ALIANZAS[a].corto}, te sacó ${E.golpes} ${E.golpes === 1 ? 'ejército' : 'ejércitos'} en este turno`);
-    E.iaJugando = false;
+    E.iaJugando = false; mesa.pensar(a, false);
     actualizar(); await pausa();
     pasarFase();
   }
@@ -694,7 +703,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   }
 
   const mesa = window.crearMesa(THREE, CANNON, { escena, camara, controles, lienzo,
-    borde: { x0: T.x[0], x1: T.x[nx - 1], z0: T.z[0], z1: T.z[ny - 1] } });
+    borde: { x0: T.x[0], x1: T.x[nx - 1], z0: T.z[0], z1: T.z[ny - 1] }, suelo: alturaEn });
   mesa.sonido = () => sonar('dados');
 
   // efectos sobre el tablero: arco del ataque, sacudón de quien defiende, salto de la ficha que anexa
@@ -908,7 +917,41 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   }
   $('#c-acercar').onclick = () => acercar(0.7);
   $('#c-alejar').onclick = () => acercar(1.4);
-  $('#c-general').onclick = () => mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 600);
+  $('#c-general').onclick = () => { encuadrar(); mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 600); };
+  // la vista general se aleja lo justo para que entren el tablero entero y las caras de quienes juegan,
+  // debajo de la barra de arriba y fuera de la columna de la derecha
+  const DIR_VISTA = VISTA.pos.clone().sub(VISTA.mira).normalize();
+  const ESQUINAS = [[T.x[0], T.z[0]], [T.x[nx - 1], T.z[0]], [T.x[0], T.z[ny - 1]], [T.x[nx - 1], T.z[ny - 1]]].map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const MIRA_BASE = VISTA.mira.clone(), ADELANTE = DIR_VISTA.clone().setY(0).normalize().negate();
+  function encuadrar() {
+    // abajo cuenta la mitad de la mesa de cartas: entre naipe y naipe se ve el tablero
+    const r = lienzo.getBoundingClientRect(), techo = $('#hud').offsetHeight + 12, libre = r.width - (r.width > 820 ? 320 : 12), piso = r.height - $('#abajo').offsetHeight * 0.5;
+    const caras = mesa.cabezas(), todos = [...ESQUINAS, ...caras], antes = camara.position.clone(), mira = new THREE.Vector3();
+    const pantalla = p => { const q = p.clone().project(camara); return [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height]; };
+    const poner = (largo, corre) => { mira.copy(MIRA_BASE).addScaledVector(ADELANTE, corre); camara.position.copy(mira).addScaledVector(DIR_VISTA, largo); camara.lookAt(mira); camara.updateMatrixWorld(); };
+    // a cada distancia, el centro se corre hacia adelante o hacia atrás hasta que sobre lo mismo arriba que abajo
+    const centrar = largo => {
+      let a = -500, b = 500;
+      for (let k = 0; k < 14; k++) {
+        const m = (a + b) / 2; poner(largo, m);
+        const ys = todos.map(p => pantalla(p)[1]);
+        if (Math.min(...ys) - techo < piso - Math.max(...ys)) a = m; else b = m;
+      }
+      return (a + b) / 2;
+    };
+    const entra = largo => {
+      poner(largo, centrar(largo));
+      return ESQUINAS.every(p => { const [x, y] = pantalla(p); return x > 10 && x < r.width - 10 && y > techo && y < piso; })
+        && caras.every(p => { const [x, y] = pantalla(p); return x > 10 && x < libre && y > techo; });
+    };
+    let cerca = 300, lejos = 2400;
+    for (let k = 0; k < 16; k++) { const m = (cerca + lejos) / 2; if (entra(m)) lejos = m; else cerca = m; }
+    const corre = centrar(lejos);
+    camara.position.copy(antes); camara.lookAt(controles.target); camara.updateMatrixWorld();
+    VISTA.mira.copy(MIRA_BASE).addScaledVector(ADELANTE, corre);
+    VISTA.pos.copy(VISTA.mira).addScaledVector(DIR_VISTA, lejos);
+    controles.maxDistance = Math.max(1100, lejos * 1.15);
+  }
   addEventListener('keydown', ev => {
     if (document.activeElement.matches('input, select, textarea') || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const k = ev.key.toLowerCase();
@@ -1079,7 +1122,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   CAMPOS.forEach(c => $(c).addEventListener('change', () => localStorage.setItem(OPCIONES, JSON.stringify(Object.fromEntries(CAMPOS.map(k => [k, valorDe($(k))]))))));
 
   // ---------- tu mano: elección y vista previa ----------
-  const estiloElegido = a => ({ piel: $('#b-piel').value, manga: $('#b-manga').value === 'alianza' ? ALIANZAS[a].color : $('#b-manga').value, puno: $('#b-puno').value, accesorio: $('#b-acc').value });
+  const estiloElegido = a => ({ piel: $('#b-piel').value, manga: $('#b-manga').value === 'alianza' ? ALIANZAS[a].color : $('#b-manga').value, puno: $('#b-puno').value, accesorio: $('#b-acc').value,
+    ...($('#b-manga').value === 'alianza' ? { trama: a, tinta: ALIANZAS[a].tinta } : {}) });
   const previa = new THREE.WebGLRenderer({ canvas: $('#vista-brazo'), antialias: true, alpha: true });
   const escenaPrevia = new THREE.Scene(), camPrevia = new THREE.PerspectiveCamera(30, 300 / 196, 1, 600);
   camPrevia.position.set(22, 40, 62); camPrevia.lookAt(0, 4, 0);
@@ -1101,25 +1145,24 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   })();
 
   // ---------- arranque ----------
+  // quién juega por cada Alianza: siempre dos mujeres y dos varones, así en la mesa hay de las dos siempre
+  const ELENCO = [
+    { nombre: 'Celeste', mujer: true, aros: true, alto: 1.0, piel: '#5E3B26', pelo: '#1E1610', peinado: 'melena', cuello: 'panuelo', panuelo: '#2F4A6B', utileria: 'mate', puno: 'guarda', accesorio: 'reloj' },
+    { nombre: 'Ramón', alto: 1.06, piel: '#9C6B48', pelo: '#1E1610', cara: 'bigote', cuello: 'panuelo', panuelo: '#7A1F1F', utileria: 'mate', puno: 'liso', accesorio: 'anillo' },
+    { nombre: 'Hugo', alto: 0.97, anteojos: true, piel: '#C99B76', pelo: '#BDB6AA', cara: 'barba', cuello: 'poncho', poncho: '#6E2A2A', utileria: 'cuaderno', puno: 'liso', accesorio: 'reloj' },
+    { nombre: 'Nélida', mujer: true, aros: true, alto: 0.94, piel: '#E8C4A0', pelo: '#8A6A45', peinado: 'trenza', cuello: 'poncho', poncho: '#4A3A2A', utileria: 'cuaderno', puno: 'arremangada', accesorio: 'pulsera' }];
   $('#eleccion').innerHTML = ALIANZAS.map((al, a) => `<button data-a="${a}"><img src="${al.icono}" alt=""><span>${al.nombre}<small>Ficha: ${al.forma}. Trama: ${al.trama}.</small></span></button>`).join('');
   document.querySelectorAll('#eleccion button').forEach(b => {
     b.onclick = () => {
       sonar('aceptar');
       E.humano = +b.dataset.a;
       $('#inicio').classList.add('oculto');
-      // a la mesa se sientan siempre mujeres y varones, en lugares al azar
-      const MUJERES = [
-        { nombre: 'Nélida', mujer: true, aros: true, piel: '#E8C4A0', pelo: '#8A6A45', peinado: 'trenza', cuello: 'poncho', poncho: '#4A3A2A', utileria: 'cuaderno', puno: 'arremangada', accesorio: 'pulsera' },
-        { nombre: 'Celeste', mujer: true, aros: true, piel: '#5E3B26', pelo: '#1E1610', peinado: 'melena', cuello: 'panuelo', panuelo: '#2F4A6B', utileria: 'mate', puno: 'guarda', accesorio: 'reloj' }];
-      const VARONES = [
-        { nombre: 'Ramón', piel: '#9C6B48', pelo: '#1E1610', cara: 'bigote', cuello: 'panuelo', panuelo: '#7A1F1F', utileria: 'mate', puno: 'liso', accesorio: 'anillo' },
-        { nombre: 'Hugo', piel: '#C99B76', pelo: '#BDB6AA', cara: 'barba', cuello: 'poncho', poncho: '#6E2A2A', utileria: 'cuaderno', puno: 'liso', accesorio: 'reloj' }];
-      const [m, v] = [mezclar(MUJERES), mezclar(VARONES)];
-      const rivales = mezclar([m[0], v[0], mezclar([m[1], v[1]])[0]]).map((r, k) => ({ ...r, asiento: ['oeste', 'norte', 'este'][k] }));
+      // cada Alianza tiene siempre a la misma persona, así se aprende quién es quién; los lugares se sortean
+      const asientos = mezclar(['oeste', 'norte', 'este']);
       E.mesa = ALIANZAS.map((al, a) => {
         if (a === E.humano) return { a, estilo: estiloElegido(a), asiento: 'sur' };
-        const r = rivales.shift(); E.nombres[a] = r.nombre;
-        return { a, estilo: { ...r, manga: al.color, tinta: al.tinta, sombrero: ['gorra', 'boina', 'sombrero', 'gorro'][a] }, asiento: r.asiento };
+        const r = ELENCO[a]; E.nombres[a] = r.nombre;
+        return { a, estilo: { ...r, manga: al.color, tinta: al.tinta, trama: a, icono: al.icono, sombrero: ['gorra', 'boina', 'sombrero', 'gorro'][a] }, asiento: asientos.shift() };
       });
       sentar();
       sortearPrimero();
@@ -1131,6 +1174,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   function sentar() {
     E.mesa.forEach(({ a, estilo, asiento }) => mesa.sumarBrazo(a, estilo, asiento));
     mesa.mostrarBrazos(opt('brazo'));
+    encuadrar();
+    mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 1100);
   }
 
   // partida guardada: se retoma al principio del turno en que quedó

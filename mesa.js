@@ -1,5 +1,5 @@
 // Mesa con física: bandeja de dados, cartas de situación que caen, efectos de cada carta y brazos de quienes juegan.
-window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo, borde }) {
+window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo, borde, suelo }) {
   const Y = -4.05;
   const centroZ = (borde.z0 + borde.z1) / 2, ancho = borde.x1 - borde.x0, largo = borde.z1 - borde.z0;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -271,6 +271,46 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     return t;
   }
   const claro = hex => { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.45; };
+  // la ropa lleva la trama de su Alianza, la misma del tablero: lunares, rayas, cuadros o cruces bordadas
+  function tela(fondo, tinta, trama, rx, ry) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = fondo; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = g.strokeStyle = tinta; g.globalAlpha = 0.55; g.lineWidth = 5;
+    if (trama === 0) { g.beginPath(); g.arc(16, 16, 6.5, 0, 7); g.arc(48, 48, 6.5, 0, 7); g.fill(); }
+    if (trama === 1) { g.fillRect(8, 0, 12, 64); g.fillRect(40, 0, 12, 64); }
+    // cuadros de camisa de campo: dos bandas que se cruzan y oscurecen más donde se pisan
+    if (trama === 2) { g.globalAlpha = 0.38; g.fillRect(0, 0, 32, 64); g.fillRect(0, 0, 64, 32); }
+    if (trama === 3) { g.beginPath(); for (const [x, y] of [[16, 16], [48, 48]]) { g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); } g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  // escudo bordado con el ícono de la Alianza, para el pecho
+  function escudo(icono, tinta) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), t = new THREE.CanvasTexture(c), img = new Image();
+    t.colorSpace = THREE.SRGBColorSpace;
+    img.onload = () => {
+      g.fillStyle = tinta; g.beginPath(); g.arc(64, 64, 63, 0, 7); g.fill();
+      g.fillStyle = '#EFE7D6'; g.beginPath(); g.arc(64, 64, 53, 0, 7); g.fill();
+      g.drawImage(img, 27, 27, 74, 74);
+      t.needsUpdate = true;
+    };
+    img.src = icono;
+    return t;
+  }
+  // sombra blanda que se apoya debajo de manos y cuerpos: sin ella todo parecía flotar sobre la madera
+  const texSombra = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    r.addColorStop(0, 'rgba(20,14,8,0.85)'); r.addColorStop(0.55, 'rgba(20,14,8,0.4)'); r.addColorStop(1, 'rgba(20,14,8,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const geoSombra = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const nuevaSombra = () => { const s = new THREE.Mesh(geoSombra, new THREE.MeshBasicMaterial({ map: texSombra, transparent: true, depthWrite: false })); s.renderOrder = 1; return s; };
+  const dentro = (x, z) => x > borde.x0 && x < borde.x1 && z > borde.z0 && z < borde.z1;
+  const sueloEn = (x, z) => dentro(x, z) ? suelo(x, z) : Y;
   // las piezas quietas de un mismo padre se sueldan en una malla por cada clase de material, con el color en
   // cada vértice: una persona o una mano pasan de decenas de dibujos por cuadro a unos pocos
   function soldar(padre, sueltas = []) {
@@ -326,13 +366,14 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     const g = new THREE.Group();
     const piel = pielDe(estilo.piel), punta = rosado(estilo.piel);
     const una = new THREE.MeshStandardMaterial({ color: new THREE.Color(estilo.piel).lerp(new THREE.Color('#F4E4D8'), 0.55), roughness: 0.45 });
-    const manga = new THREE.MeshStandardMaterial({ color: estilo.manga, roughness: 0.95 });
+    const manga = estilo.trama === undefined ? new THREE.MeshStandardMaterial({ color: estilo.manga, roughness: 0.95 })
+      : new THREE.MeshStandardMaterial({ map: tela(estilo.manga, estilo.tinta, estilo.trama, 2, 2), roughness: 0.95 });
     const arremangada = estilo.puno === 'arremangada';
     const sup = new THREE.Mesh(geoSup, manga), inf = new THREE.Mesh(geoInf, arremangada ? piel : manga), codo = new THREE.Mesh(bola, manga);
     g.add(sup, inf, codo);
-    // pliegues de la tela: anillos apenas más anchos que la manga, cerca del codo
-    const pliegues = [[sup, 0.82], [inf, 0.14], [inf, 0.32]].filter(([m]) => m.material === manga).map(([m, t]) => {
-      const p = new THREE.Mesh(new THREE.TorusGeometry(1, 0.09, 6, 22), manga); g.add(p); return { m, t, p };
+    // pliegues de la tela cerca del codo: cada uno con su ancho y su torcida, como cae una manga de verdad
+    const pliegues = [[sup, 0.8, 0.09, 1.3], [sup, 0.9, -0.06, 1.0], [inf, 0.12, 0.1, 1.4], [inf, 0.3, -0.07, 1.1]].filter(([m]) => m.material === manga).map(([m, t, tuerce, grueso]) => {
+      const p = new THREE.Mesh(new THREE.TorusGeometry(1, 0.09 * grueso, 6, 22), manga); g.add(p); return { m, t, p, tuerce };
     });
     const mano = new THREE.Group();
     const parte = (geo, m, p, s, padre = mano) => { const b = new THREE.Mesh(geo, m); b.position.set(...p); b.scale.set(...s); padre.add(b); return b; };
@@ -406,9 +447,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         const pc = hombro.clone().addScaledVector(eje, x).addScaledVector(lado, h);
         unir(sup, hombro, pc, RS); unir(inf, pc, muneca, RI);
         codo.position.copy(pc); codo.scale.setScalar(arremangada ? RI * 0.95 : RS * 0.93);
-        pliegues.forEach(({ m, t, p }) => {
+        pliegues.forEach(({ m, t, p, tuerce }) => {
           const a = m === sup ? hombro : pc, b = m === sup ? pc : muneca, dir = b.clone().sub(a).normalize();
-          p.position.copy(a).lerp(b, t); p.quaternion.setFromUnitVectors(V(0, 0, 1), dir);
+          p.position.copy(a).lerp(b, t); p.quaternion.setFromUnitVectors(V(0, 0, 1), dir); p.rotateX(tuerce);
           p.scale.setScalar((m === sup ? RS * 0.88 : RI * 0.98) + 0.25 * k);
         });
         const dir = muneca.clone().sub(pc).normalize();
@@ -423,9 +464,19 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   }
 
   // quien juega sentado a un costado de la mesa: torso, cara con gestos, lo que lleva en la cabeza dice su Alianza
+  // y la ropa lleva su trama y su escudo, para que se lea sin depender del color
+  const GESTOS = {
+    neutro: { ceja: 0, tuerce: 0, boca: 0.15 },
+    contento: { ceja: 0.9, tuerce: -0.08, boca: 1 },
+    enojado: { ceja: -1.1, tuerce: 0.38, boca: -0.6 },
+    triste: { ceja: 0.5, tuerce: -0.36, boca: -1 },
+    pensando: { ceja: 0.7, tuerce: 0, boca: -0.1 },
+  };
   function crearPersona(e) {
     const grupo = new THREE.Group(), cadera = new THREE.Group(); grupo.add(cadera);
-    const piel = pielDe(e.piel), ropa = new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 });
+    const piel = pielDe(e.piel);
+    const ropa = e.trama === undefined ? new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 })
+      : new THREE.MeshStandardMaterial({ map: tela(e.manga, e.tinta, e.trama, 10, 4), roughness: 0.95 });
     const pelo = new THREE.MeshStandardMaterial({ color: e.pelo, roughness: 0.9 }), tinta = new THREE.MeshStandardMaterial({ color: e.tinta, roughness: 0.85 });
     const pieza = (geo, m, p, s, padre = cadera, r = [0, 0, 0]) => { const b = new THREE.Mesh(geo, m); b.position.set(...p); b.scale.set(...s); b.rotation.set(...r); padre.add(b); return b; };
     // torso de abajo hacia arriba: cintura, pecho, hombros que bajan hacia el cuello
@@ -441,6 +492,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       pieza(new THREE.TorusGeometry(1, 0.3, 8, 20), new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }), [0, 76, 0], [11, 11, 11], cadera, [Math.PI / 2, 0, 0]);
       pieza(new THREE.ConeGeometry(1, 1, 4), new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }), [0, 66, 21], [8, 13, 3], cadera, [Math.PI, 0, 0]);
     }
+    // el escudo va del lado del corazón, sobre la camisa o sobre el poncho
+    if (e.icono) pieza(new THREE.CircleGeometry(1, 32), new THREE.MeshStandardMaterial({ map: escudo(e.icono, e.tinta), roughness: 0.9 }),
+      e.cuello === 'poncho' ? [11, 51, 29.6] : [11, 54, 18.6], [6.5, 6.5, 6.5], cadera, [-0.22, 0.28, 0]);
     pieza(recto, piel, [0, 79, 0], [8, 14, 8]);
     const cabeza = new THREE.Group(); cabeza.position.set(0, 86, 0); cadera.add(cabeza);
     const c = (geo, m, p, s, r) => pieza(geo, m, p, s, cabeza, r);
@@ -448,16 +502,24 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     c(bola, piel, [0, 6.5, 6], e.mujer ? [8.5, 5.5, 7] : [9.5, 6, 7.5]);
     [-1, 1].forEach(s => c(bola, piel, [s * 15, 14, -1], [3, 5, 3]));
     c(bola, rosado(e.piel), [0, 13, 16], [2.6, 4, 3.4]);
-    c(cubo, new THREE.MeshStandardMaterial({ color: e.mujer ? '#8A3A36' : '#5A2E26', roughness: 0.6 }), [0, 6.8, 14.4], e.mujer ? [6.5, 1.3, 1] : [7, 0.9, 1]);
+    // la boca es un arco: hacia abajo sonríe, hacia arriba se enoja o se pone triste
+    const boca = c(new THREE.TorusGeometry(1, 0.45, 6, 16, Math.PI), new THREE.MeshStandardMaterial({ color: e.mujer ? '#8A3A36' : '#5A2E26', roughness: 0.6 }), [0, 6.6, 15.4], [3.4, 0.6, 1]);
     if (e.aros) [-1, 1].forEach(s => c(new THREE.TorusGeometry(1, 0.3, 8, 16), new THREE.MeshStandardMaterial({ color: '#C9C3B6', metalness: 0.8, roughness: 0.3 }), [s * 15.5, 7.5, -1], [1.8, 1.8, 1.8], [0, Math.PI / 2, 0]));
+    const cejas = [];
     const ojos = [-1, 1].map(s => {
       const o = new THREE.Group(); o.position.set(s * 5.5, 17, 13.4); cabeza.add(o);
       const blanco = new THREE.Mesh(bola, new THREE.MeshStandardMaterial({ color: '#EEE8DC', roughness: 0.4 })); blanco.scale.set(3.2, 2.4, 1.6); o.add(blanco);
       const iris = new THREE.Mesh(bola, new THREE.MeshStandardMaterial({ color: '#2B1C12', roughness: 0.3 })); iris.position.z = 1.3; iris.scale.set(1.6, 1.6, 0.8); o.add(iris);
-      c(cubo, pelo, [s * 5.8, 21.4, 14.2], e.mujer ? [6, 0.9, 1.4] : [6.5, 1.3, 1.6], [0, 0, -s * 0.12]);
+      o.iris = iris;
+      cejas.push({ s, m: c(cubo, pelo, [s * 5.8, 21.4, 14.2], e.mujer ? [6, 0.9, 1.4] : [6.5, 1.3, 1.6], [0, 0, -s * 0.12]) });
       if (e.mujer) c(cubo, new THREE.MeshStandardMaterial({ color: '#1A140E' }), [s * 5.5, 19.2, 14.8], [6.4, 0.6, 0.8], [0, 0, -s * 0.05]);
       return o;
     });
+    if (e.anteojos) {
+      const marco = new THREE.MeshStandardMaterial({ color: '#2B2219', metalness: 0.5, roughness: 0.4 });
+      [-1, 1].forEach(s => c(new THREE.TorusGeometry(1, 0.12, 6, 20), marco, [s * 5.6, 17, 15.8], [3.7, 3.1, 3.7]));
+      c(cubo, marco, [0, 17.6, 16.2], [3.6, 0.5, 0.5]);
+    }
     if (e.cara === 'bigote') c(bola, pelo, [0, 8.8, 15], [6, 1.6, 2]);
     if (e.cara === 'barba') { c(bola, pelo, [0, 8.8, 15], [6, 1.6, 2]); c(bola, pelo, [0, 4, 9], [12, 8.5, 9]); }
     c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), pelo, [0, 15, -1], [15.8, 16.5, 16.8], [-0.3, 0, 0]);
@@ -466,9 +528,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     if (e.peinado === 'melena') c(bola, pelo, [0, 4, -7], [15.5, 20, 9]);
     if (e.peinado === 'trenza') for (let k = 0; k < 7; k++) c(bola, pelo, [0, 4 - k * 5.2, -14 - k * 0.8], [4.2 - k * 0.25, 3.6, 3.8]);
     if (e.sombrero === 'gorra') {
-      c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 19, 0], [16.6, 15, 16.6]);
-      c(recto, tinta, [0, 20.5, 16.8], [14, 1.6, 12.8], [0.12, 0, 0]);
-      c(bola, new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.8 }), [0, 32, 0], [2.8, 1.9, 2.8]);
+      c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 21.5, 0], [16.6, 14, 16.6]);
+      c(recto, tinta, [0, 23, 16.4], [14, 1.6, 12.8], [-0.16, 0, 0]);
+      c(bola, new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.8 }), [0, 33.5, 0], [2.8, 1.9, 2.8]);
     }
     if (e.sombrero === 'boina') {
       c(new THREE.CylinderGeometry(0.8, 1, 1, 24), tinta, [2.4, 26.8, 0], [20.8, 8.8, 20.8], [Math.PI, 0, -0.2]);
@@ -480,31 +542,38 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       c(recto, new THREE.MeshStandardMaterial({ color: '#B9A27A', roughness: 0.8 }), [0, 28.4, 0], [15.8, 3.5, 15.8]);
     }
     if (e.sombrero === 'gorro') {
-      c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 19, 0], [16.8, 20, 16.8]);
-      c(new THREE.CylinderGeometry(1, 1, 1, 24), new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 }), [0, 20, 0], [17.4, 5, 17.4]);
+      c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 22, 0], [16.8, 18, 16.8]);
+      c(new THREE.CylinderGeometry(1, 1, 1, 24), new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 }), [0, 23.5, 0], [17.4, 4.4, 17.4]);
       c(bola, new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 }), [0, 40, 0], [5, 5, 5]);
     }
+    // el mate va suelto en su propio grupo: lo levanta con la mano izquierda y lo vuelve a apoyar
+    let mate = null, cuaderno = null;
     if (e.utileria === 'mate') {
-      const mate = new THREE.MeshStandardMaterial({ color: '#7A5A30', roughness: 0.8 });
-      pieza(bola, mate, [58, 6, 30], [5.5, 6.5, 5.5], grupo);
-      pieza(recto, new THREE.MeshStandardMaterial({ color: '#3F5233', roughness: 0.9 }), [58, 12, 30], [3.8, 1.2, 3.8], grupo);
-      pieza(recto, new THREE.MeshStandardMaterial({ color: '#C9C3B6', metalness: 0.8, roughness: 0.3 }), [59.5, 16, 30], [0.5, 10, 0.5], grupo, [0, 0, -0.2]);
-      pieza(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.7, roughness: 0.35 }), [70, 16, 8], [5.5, 32, 5.5], grupo);
-      pieza(recto, new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.6 }), [70, 34, 8], [4.2, 5, 4.2], grupo);
+      mate = new THREE.Group(); mate.position.set(58, 6 + HUNDIDA, 30); mate.reposo = mate.position.clone(); grupo.add(mate);
+      pieza(bola, new THREE.MeshStandardMaterial({ color: '#7A5A30', roughness: 0.8 }), [0, 0, 0], [5.5, 6.5, 5.5], mate);
+      pieza(recto, new THREE.MeshStandardMaterial({ color: '#3F5233', roughness: 0.9 }), [0, 6, 0], [3.8, 1.2, 3.8], mate);
+      pieza(recto, new THREE.MeshStandardMaterial({ color: '#C9C3B6', metalness: 0.8, roughness: 0.3 }), [1.5, 10, 0], [0.5, 10, 0.5], mate, [0, 0, -0.2]);
+      pieza(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.7, roughness: 0.35 }), [70, 16 + HUNDIDA, 8], [5.5, 32, 5.5], grupo);
+      pieza(recto, new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.6 }), [70, 34 + HUNDIDA, 8], [4.2, 5, 4.2], grupo);
     }
     if (e.utileria === 'cuaderno') {
-      pieza(cubo, new THREE.MeshStandardMaterial({ color: '#D9CDB0', roughness: 0.9 }), [55, 0.9, 30], [26, 1.8, 34], grupo, [0, 0.3, 0]);
-      pieza(recto, new THREE.MeshStandardMaterial({ color: '#6E2A2A', roughness: 0.6 }), [60, 2.6, 34], [0.9, 20, 0.9], grupo, [Math.PI / 2, 0, 0.9]);
+      cuaderno = new THREE.Vector3(55, 2 + HUNDIDA, 30);
+      pieza(cubo, new THREE.MeshStandardMaterial({ color: '#D9CDB0', roughness: 0.9 }), [55, 0.9 + HUNDIDA, 30], [26, 1.8, 34], grupo, [0, 0.3, 0]);
+      pieza(recto, new THREE.MeshStandardMaterial({ color: '#6E2A2A', roughness: 0.6 }), [60, 2.6 + HUNDIDA, 34], [0.9, 20, 0.9], grupo, [Math.PI / 2, 0, 0.9]);
     }
-    const marca = (x, y, z) => { const o = new THREE.Object3D(); o.position.set(x, y, z); cadera.add(o); return o; };
+    const marca = (x, y, z, padre = cadera) => { const o = new THREE.Object3D(); o.position.set(x, y, z); padre.add(o); return o; };
     const hombroDer = marca(-35, 64, 2), hombroIzq = marca(35, 64, 2);
+    const labios = marca(0, 7, 18, cabeza), tope = marca(0, 42, 0, cabeza);
     const apoyoDer = new THREE.Object3D(), apoyoIzq = new THREE.Object3D();
-    apoyoDer.position.set(-30, 5, 36); apoyoIzq.position.set(32, 5, 32); grupo.add(apoyoDer, apoyoIzq);
-    soldar(cadera, [torso]); soldar(cabeza); soldar(grupo);
-    let parpadeo = 0, proximo = 2000;
+    apoyoDer.position.set(-30, 5 + HUNDIDA, 36); apoyoIzq.position.set(32, 5 + HUNDIDA, 32); grupo.add(apoyoDer, apoyoIzq);
+    soldar(cadera, [torso]); soldar(cabeza, [boca, ...cejas.map(x => x.m)]); soldar(grupo);
+    cejas.forEach(x => { x.y = x.m.position.y; x.rz = x.m.rotation.z; });
+    let parpadeo = 0, proximo = 2000, gesto = 'neutro', hasta = 0;
+    const cara = { ceja: 0, tuerce: 0, boca: 0.15 };
     return {
-      grupo, hombroDer, hombroIzq, apoyoDer, apoyoIzq,
-      // se inclina hacia donde estira la mano, la sigue con la cabeza, respira y parpadea
+      grupo, hombroDer, hombroIzq, apoyoDer, apoyoIzq, labios, tope, mate, cuaderno, pensando: false, sorbo: false,
+      gesto(tipo, ms) { gesto = tipo; hasta = performance.now() + ms; },
+      // se inclina hacia donde estira la mano, la sigue con la cabeza, respira, parpadea y pone la cara de lo que le pasa
       actualizar(destino, estira, ahora, dt) {
         const t = grupo.worldToLocal(destino.clone());
         const giro = Math.max(-0.7, Math.min(0.7, Math.atan2(t.x, t.z)));
@@ -514,11 +583,26 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         cadera.position.y += (14 * lejos - cadera.position.y) * s;
         cadera.rotation.y += (giro * 0.45 - cadera.rotation.y) * s;
         cabeza.rotation.y += (giro * 0.55 - cabeza.rotation.y) * s;
-        cabeza.rotation.x += (0.12 + 0.2 * lejos - cabeza.rotation.x) * s;
+        cabeza.rotation.x += ((this.sorbo ? -0.28 : 0.12 + 0.2 * lejos) - cabeza.rotation.x) * s;
+        cabeza.rotation.z += ((this.pensando && !estira ? 0.11 : 0) - cabeza.rotation.z) * s;
         torso.scale.y = 78 * (1 + 0.012 * Math.sin(ahora / 700));
         if (ahora > proximo) { parpadeo = ahora; proximo = ahora + 2500 + Math.random() * 3500; }
         const k = ahora - parpadeo < 140 ? 0.12 : 1;
-        ojos.forEach(o => { o.scale.y = k; });
+        ojos.forEach(o => {
+          o.scale.y = k;
+          o.iris.position.x += ((this.pensando && !estira ? 0.55 : 0) - o.iris.position.x) * s;
+          o.iris.position.y += ((this.pensando && !estira ? 0.6 : 0) - o.iris.position.y) * s;
+        });
+        if (ahora > hasta) gesto = 'neutro';
+        const G = GESTOS[gesto === 'neutro' && this.pensando ? 'pensando' : gesto], sc = 1 - Math.exp(-dt * 8);
+        for (const p in cara) cara[p] += (G[p] - cara[p]) * sc;
+        cejas.forEach(x => {
+          const sube = G === GESTOS.pensando ? cara.ceja * (x.s > 0 ? 1 : 0.15) : cara.ceja;
+          x.m.position.y = x.y + sube * 1.3;
+          x.m.rotation.z = x.rz + x.s * cara.tuerce;
+        });
+        boca.rotation.z = cara.boca >= 0 ? Math.PI : 0;
+        boca.scale.y = 0.35 + Math.abs(cara.boca) * (cara.boca >= 0 ? 1.5 : 1.2);
       },
     };
   }
@@ -526,7 +610,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   const brazos = [];
   let brazosVisibles = true;
   // tamaño de una persona real frente a un tablero de metro y medio
-  const ESCALA = 2;
+  const ESCALA = 2, HUNDIDA = 24;
   const madera = new THREE.MeshStandardMaterial({ color: '#8A6A45', roughness: 0.7 });
   // cada asiento es un costado de la mesa: la persona se corre por ese costado hacia donde juega y vuelve a su lugar
   const ASIENTOS = {
@@ -537,26 +621,67 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     norte: { casa: V(borde.x0 + ancho * 0.62, Y, borde.z0 - 45 * ESCALA), frente: V(0, 0, 1), eje: V(1, 0, 0), rango: [borde.x0 + ancho * 0.42, borde.x1 - 40] },
   };
   function sumarBrazo(a, estilo, asiento) {
-    const e = { ...estilo, escala: ESCALA }, lugar = ASIENTOS[asiento];
-    const B = { a, asiento, lugar, objetivo: null, cerrar: false, ultimo: 0, der: crearBrazo(e) };
+    const e = { ...estilo, escala: ESCALA * (estilo.alto || 1) }, lugar = ASIENTOS[asiento];
+    const B = { a, asiento, lugar, objetivo: null, cerrar: false, ultimo: 0, der: crearBrazo(e), ritual: null, proximo: performance.now() + 4000 + Math.random() * 8000 };
     B.persona = crearPersona(asiento === 'sur' ? { ...e, pelo: e.piel, tinta: e.manga, panuelo: e.manga } : e);
     const g = B.persona.grupo;
-    g.scale.setScalar(ESCALA); g.position.copy(lugar.casa); g.rotation.y = Math.atan2(lugar.frente.x, lugar.frente.z);
+    // sentada en una silla más baja que la mesa: asoma de la cintura para arriba, como alguien que juega de verdad
+    g.scale.setScalar(e.escala); g.position.copy(lugar.casa).setY(Y - HUNDIDA * e.escala); g.rotation.y = Math.atan2(lugar.frente.x, lugar.frente.z);
+    B.sombraDer = nuevaSombra(); escena.add(B.sombraDer);
     // lo que no alcanza con la mano lo arrima con una vara, como en las mesas de mapas
     B.vara = new THREE.Group();
     const palo = new THREE.Mesh(recto, madera); palo.scale.x = palo.scale.z = 0.9; B.vara.add(palo);
     const tope = new THREE.Mesh(cubo, madera); tope.scale.set(9, 1.6, 2.2); B.vara.add(tope);
     B.vara.palo = palo; B.vara.tope = tope;
     escena.add(g, B.der.grupo, B.vara);
-    if (asiento !== 'sur') { B.izq = crearBrazo({ ...e, espejo: true, accesorio: 'ninguno' }); escena.add(B.izq.grupo); }
+    if (asiento !== 'sur') { B.izq = crearBrazo({ ...e, espejo: true, accesorio: 'ninguno' }); B.sombraIzq = nuevaSombra(); escena.add(B.izq.grupo, B.sombraIzq); }
     g.updateMatrixWorld(true);
     B.punta = B.persona.apoyoDer.getWorldPosition(V(0, 0, 0)); B.objetivo = B.punta.clone();
+    B.puntaIzq = B.persona.apoyoIzq.getWorldPosition(V(0, 0, 0));
     B.seguir = (p, cerrar) => { B.objetivo = p.clone(); B.cerrar = cerrar; B.ultimo = performance.now(); };
     brazos.push(B);
     mostrar(B);
   }
   // tu cuerpo no se dibuja: desde la cámara solo se ve tu brazo
   const mostrar = B => { [B.der, B.izq].forEach(o => { if (o) o.grupo.visible = brazosVisibles; }); B.persona.grupo.visible = brazosVisibles && B.asiento !== 'sur'; };
+  // la sombra se apoya en lo que haya debajo de la mano y se abre y aclara cuanto más alta va
+  function sombrear(s, p, visible) {
+    s.visible = visible;
+    if (!visible) return;
+    const piso = sueloEn(p.x, p.z), alto = Math.max(0, p.y - piso);
+    s.position.set(p.x, piso + 0.5, p.z);
+    s.scale.set(26 + alto * 0.35, 1, 22 + alto * 0.3);
+    s.material.opacity = 0.55 * Math.max(0, 1 - alto / 140);
+  }
+  const suave = k => k * k * (3 - 2 * k);
+  const tramo = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+  // mientras espera, cada cual hace lo suyo con la mano izquierda: toma un mate o anota en el cuaderno
+  function ritual(B, ahora) {
+    const P = B.persona, g = P.grupo, R = B.ritual, t = ahora - R.t0, esc = g.scale.x;
+    const apoyo = P.apoyoIzq.getWorldPosition(V(0, 0, 0));
+    if (R.tipo === 'mate') {
+      const enMesa = g.localToWorld(P.mate.reposo.clone()).add(V(0, 7 * esc, 0));
+      const boca = P.labios.getWorldPosition(V(0, 0, 0)).add(V(0, -14 * esc, 0));
+      let p, cerrar = t > 650 && t < 4100;
+      if (t < 800) p = apoyo.lerp(enMesa, suave(tramo(t, 0, 800)));
+      else if (t < 1600) p = enMesa.lerp(boca, suave(tramo(t, 800, 1600)));
+      else if (t < 3200) p = boca;
+      else if (t < 4000) p = boca.lerp(enMesa, suave(tramo(t, 3200, 4000)));
+      else p = enMesa.lerp(apoyo, suave(tramo(t, 4000, 4600)));
+      P.sorbo = t > 1500 && t < 3300;
+      R.lleva = t >= 800 && t < 4000;
+      if (t > 4600) return null;
+      return { p, cerrar };
+    }
+    const hoja = g.localToWorld(P.cuaderno.clone()).add(V(0, 4 * esc, 0));
+    if (t < 800) return { p: apoyo.lerp(hoja, suave(tramo(t, 0, 800))), cerrar: false };
+    if (t < 3400) {
+      const w = (t - 800) / 260, avance = (t - 800) / 2600;
+      return { p: hoja.add(V(Math.cos(w) * 1.6 * esc - 6 * esc + avance * 12 * esc, Math.abs(Math.sin(w)) * 1.2 * esc, Math.sin(w) * 1.2 * esc)), cerrar: true };
+    }
+    if (t > 4000) return null;
+    return { p: hoja.lerp(apoyo, suave(tramo(t, 3400, 4000))), cerrar: false };
+  }
   const brazoDe = a => brazosVisibles ? brazos.find(B => B.a === a) : null;
   function tocar(a, punto) { const B = brazoDe(a); if (B) B.seguir(punto.clone().setY(punto.y + 8), true); }
 
@@ -578,7 +703,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
 
     brazos.forEach(B => {
       B.vara.visible = false;
-      if (!B.der.grupo.visible) return;
+      if (!B.der.grupo.visible) { B.sombraDer.visible = false; if (B.sombraIzq) B.sombraIzq.visible = false; return; }
       const P = B.persona, g = P.grupo, { casa, eje, rango } = B.lugar;
       const activo = ahora - B.ultimo <= 1300;
       // se corre por su costado hacia el blanco (o vuelve a su lugar), a paso de persona
@@ -587,7 +712,16 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       g.position.addScaledVector(eje, Math.max(-300 * dt, Math.min(300 * dt, quiere - hoy)));
       if (!activo) { g.updateMatrixWorld(true); B.objetivo = P.apoyoDer.getWorldPosition(V(0, 0, 0)); B.cerrar = false; }
       B.punta.lerp(B.objetivo, 1 - Math.exp(-dt * 7));
-      P.actualizar(activo ? B.punta : V(0, 0, centroZ), activo, ahora, dt);
+      // si le toca jugar, larga lo que estaba haciendo y el mate vuelve a su lugar
+      if (B.ritual && activo) { B.ritual = null; P.sorbo = false; if (P.mate) P.mate.position.copy(P.mate.reposo); }
+      if (!B.ritual && !activo && B.izq && ahora > B.proximo && (P.mate || P.cuaderno)) B.ritual = { tipo: P.mate ? 'mate' : 'cuaderno', t0: ahora };
+      let izq = null;
+      if (B.ritual) {
+        g.updateMatrixWorld(true);
+        izq = ritual(B, ahora);
+        if (!izq) { B.ritual = null; P.sorbo = false; B.proximo = ahora + 9000 + Math.random() * 14000; }
+      }
+      P.actualizar(activo ? B.punta : izq ? izq.p : V(0, 0, centroZ), activo, ahora, dt);
       g.updateMatrixWorld(true);
       const q = g.quaternion, hombro = P.hombroDer.getWorldPosition(V(0, 0, 0));
       let mano = B.punta;
@@ -601,9 +735,21 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         B.vara.palo.scale.y = largo; B.vara.palo.position.y = largo / 2; B.vara.tope.position.y = largo;
       }
       B.der.poner(hombro, mano, B.cerrar || falta > 0, V(-0.85, 0.5, 0).applyQuaternion(q));
-      if (B.izq) B.izq.poner(P.hombroIzq.getWorldPosition(V(0, 0, 0)), P.apoyoIzq.getWorldPosition(V(0, 0, 0)), false, V(0.85, 0.4, 0).applyQuaternion(q));
+      sombrear(B.sombraDer, mano, true);
+      if (B.izq) {
+        B.puntaIzq.lerp(izq ? izq.p : P.apoyoIzq.getWorldPosition(V(0, 0, 0)), 1 - Math.exp(-dt * 9));
+        B.izq.poner(P.hombroIzq.getWorldPosition(V(0, 0, 0)), B.puntaIzq, izq ? izq.cerrar : false, V(0.85, 0.4, 0).applyQuaternion(q));
+        sombrear(B.sombraIzq, B.puntaIzq, true);
+        // el mate viaja dentro de la mano mientras lo lleva
+        if (P.mate) {
+          if (B.ritual && B.ritual.lleva) P.mate.position.copy(g.worldToLocal(B.puntaIzq.clone().add(V(0, -4 * g.scale.x, 0))));
+          else if (!B.ritual) P.mate.position.copy(P.mate.reposo);
+        }
+      }
     });
 
+    // la neblina se mide desde donde está la cámara: con la vista general más lejos, tapaba el tablero entero
+    if (escena.fog) { const d = camara.position.distanceTo(controles.target); escena.fog.near = d * 0.7; escena.fog.far = d * 2; }
     viento = Math.max(0, viento - dt * 0.4);
     if (particulas.visible) {
       for (let k = 0; k < N; k++) {
@@ -630,6 +776,10 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
 
   return {
     paso, tirarDados, soltarCarta, efecto, tocar, crearBrazo, sumarBrazo, moverCamara,
+    gesto(a, tipo, ms = 2500) { const B = brazos.find(x => x.a === a); if (B) B.persona.gesto(tipo, ms); },
+    pensar(a, si) { const B = brazos.find(x => x.a === a); if (B) B.persona.pensando = si; },
+    // dónde quedan las cabezas de quienes están a la vista, para que la cámara las encuadre
+    cabezas: () => brazos.filter(B => B.persona.grupo.visible).map(B => B.persona.tope.getWorldPosition(V(0, 0, 0))),
     get viento() { return viento; },
     get ocupada() { return !!viaje; },
     set sonido(f) { sonidoDados = f; },
