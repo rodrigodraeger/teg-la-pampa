@@ -472,6 +472,25 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     triste: { ceja: 0.5, tuerce: -0.36, boca: -1 },
     pensando: { ceja: 0.7, tuerce: 0, boca: -0.1 },
   };
+  // las personas con nombre vienen modeladas en Blender (personas.js): cuerpo y cabeza por material;
+  // la tela y la guarda se envuelven alrededor del cuerpo como un cilindro
+  function armar(datos, padre, mats) {
+    const hecho = {};
+    for (const nombre in datos) {
+      const { p, n, i } = datos[nombre], uv = new Float32Array(p.length / 3 * 2);
+      for (let k = 0; k < p.length / 3; k++) {
+        uv[k * 2] = Math.atan2(p[k * 3], p[k * 3 + 2]) / (2 * Math.PI) + 0.5;
+        uv[k * 2 + 1] = nombre === 'guarda' ? (p[k * 3 + 1] - 38.6) / 5.8 : p[k * 3 + 1] / 80;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(i);
+      hecho[nombre] = new THREE.Mesh(geo, mats[nombre]); padre.add(hecho[nombre]);
+    }
+    return hecho;
+  }
   function crearPersona(e) {
     const grupo = new THREE.Group(), cadera = new THREE.Group(); grupo.add(cadera);
     const piel = pielDe(e.piel);
@@ -479,29 +498,48 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       : new THREE.MeshStandardMaterial({ map: tela(e.manga, e.tinta, e.trama, 10, 4), roughness: 0.95 });
     const pelo = new THREE.MeshStandardMaterial({ color: e.pelo, roughness: 0.9 }), tinta = new THREE.MeshStandardMaterial({ color: e.tinta, roughness: 0.85 });
     const pieza = (geo, m, p, s, padre = cadera, r = [0, 0, 0]) => { const b = new THREE.Mesh(geo, m); b.position.set(...p); b.scale.set(...s); b.rotation.set(...r); padre.add(b); return b; };
+    const modelo = window.PERSONAS3D && e.nombre && window.PERSONAS3D[e.nombre.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()];
+    const mats = modelo && { ropa, piel, pelo, tinta,
+      banda: new THREE.MeshStandardMaterial({ color: e.sombrero === 'sombrero' ? '#B9A27A' : e.manga, roughness: 0.9 }),
+      poncho: new THREE.MeshStandardMaterial({ color: e.poncho, roughness: 0.95 }),
+      guarda: new THREE.MeshStandardMaterial({ map: guarda(e.poncho, claro(e.poncho || '#000000') ? '#2B2219' : '#EDE6D6', 8), roughness: 0.95 }),
+      panuelo: new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }) };
     // torso de abajo hacia arriba: cintura, pecho, hombros que bajan hacia el cuello
-    const ancho = e.mujer ? 32 : 36;
-    const torso = pieza(perfil([0.86, 0.9, 0.97, 1, 0.98, 0.9, 0.62, 0.22]), ropa, [0, 35, 0], [ancho, 80, 22]);
-    [-1, 1].forEach(s => pieza(bola, ropa, [s * (ancho - 5), 64, 0], [11, 9.5, 11]));
-    if (e.cuello === 'poncho') {
-      const manta = new THREE.MeshStandardMaterial({ color: e.poncho, roughness: 0.95, side: THREE.DoubleSide });
-      const caida = new THREE.LatheGeometry([[1.12, -0.5], [1.1, 0], [1.02, 0.25], [0.7, 0.42], [0.3, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
-      pieza(caida, manta, [0, 58, 0], [40, 40, 25]);
-      pieza(new THREE.CylinderGeometry(1, 1, 1, 28, 1, true), new THREE.MeshStandardMaterial({ map: guarda(e.poncho, claro(e.poncho) ? '#2B2219' : '#EDE6D6', 8), roughness: 0.95, side: THREE.DoubleSide }), [0, 41, 0], [45.2, 6, 28.2]);
-    } else {
-      pieza(new THREE.TorusGeometry(1, 0.3, 8, 20), new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }), [0, 76, 0], [11, 11, 11], cadera, [Math.PI / 2, 0, 0]);
-      pieza(new THREE.ConeGeometry(1, 1, 4), new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }), [0, 66, 21], [8, 13, 3], cadera, [Math.PI, 0, 0]);
+    let torso;
+    if (modelo) torso = armar(modelo.cuerpo, cadera, mats).ropa;
+    else {
+      const ancho = e.mujer ? 32 : 36;
+      torso = pieza(perfil([0.86, 0.9, 0.97, 1, 0.98, 0.9, 0.62, 0.22]), ropa, [0, 35, 0], [ancho, 80, 22]);
+      [-1, 1].forEach(s => pieza(bola, ropa, [s * (ancho - 5), 64, 0], [11, 9.5, 11]));
+      if (e.cuello === 'poncho') {
+        const manta = new THREE.MeshStandardMaterial({ color: e.poncho, roughness: 0.95, side: THREE.DoubleSide });
+        const caida = new THREE.LatheGeometry([[1.12, -0.5], [1.1, 0], [1.02, 0.25], [0.7, 0.42], [0.3, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+        pieza(caida, manta, [0, 58, 0], [40, 40, 25]);
+        pieza(new THREE.CylinderGeometry(1, 1, 1, 28, 1, true), new THREE.MeshStandardMaterial({ map: guarda(e.poncho, claro(e.poncho) ? '#2B2219' : '#EDE6D6', 8), roughness: 0.95, side: THREE.DoubleSide }), [0, 41, 0], [45.2, 6, 28.2]);
+      } else {
+        pieza(new THREE.TorusGeometry(1, 0.3, 8, 20), new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }), [0, 76, 0], [11, 11, 11], cadera, [Math.PI / 2, 0, 0]);
+        pieza(new THREE.ConeGeometry(1, 1, 4), new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }), [0, 66, 21], [8, 13, 3], cadera, [Math.PI, 0, 0]);
+      }
+      pieza(recto, piel, [0, 79, 0], [8, 14, 8]);
     }
-    // el escudo va del lado del corazón, sobre la camisa o sobre el poncho
-    if (e.icono) pieza(new THREE.CircleGeometry(1, 32), new THREE.MeshStandardMaterial({ map: escudo(e.icono, e.tinta), roughness: 0.9 }),
-      e.cuello === 'poncho' ? [11, 51, 29.6] : [11, 54, 18.6], [6.5, 6.5, 6.5], cadera, [-0.22, 0.28, 0]);
-    pieza(recto, piel, [0, 79, 0], [8, 14, 8]);
+    // el escudo va del lado del corazón, sobre la camisa o sobre el poncho; en los modelos, Blender dice dónde está la tela
+    if (e.icono) {
+      const placa = pieza(new THREE.CircleGeometry(1, 32), new THREE.MeshStandardMaterial({ map: escudo(e.icono, e.tinta), roughness: 0.9 }),
+        e.cuello === 'poncho' ? [11, 51, 29.6] : [11, 54, 18.6], [6.5, 6.5, 6.5], cadera, [-0.22, 0.28, 0]);
+      if (modelo) {
+        const [x, y, z, nx, ny, nz] = modelo.escudo, n = V(nx, ny, nz);
+        placa.position.set(x, y, z).addScaledVector(n, 0.4); placa.quaternion.setFromUnitVectors(V(0, 0, 1), n);
+      }
+    }
     const cabeza = new THREE.Group(); cabeza.position.set(0, 86, 0); cadera.add(cabeza);
     const c = (geo, m, p, s, r) => pieza(geo, m, p, s, cabeza, r);
-    c(bola, piel, [0, 14, 0], [15, 18, 16]);
-    c(bola, piel, [0, 6.5, 6], e.mujer ? [8.5, 5.5, 7] : [9.5, 6, 7.5]);
-    [-1, 1].forEach(s => c(bola, piel, [s * 15, 14, -1], [3, 5, 3]));
-    c(bola, rosado(e.piel), [0, 13, 16], [2.6, 4, 3.4]);
+    if (modelo) armar(modelo.cabeza, cabeza, mats);
+    else {
+      c(bola, piel, [0, 14, 0], [15, 18, 16]);
+      c(bola, piel, [0, 6.5, 6], e.mujer ? [8.5, 5.5, 7] : [9.5, 6, 7.5]);
+      [-1, 1].forEach(s => c(bola, piel, [s * 15, 14, -1], [3, 5, 3]));
+      c(bola, rosado(e.piel), [0, 13, 16], [2.6, 4, 3.4]);
+    }
     // la boca es un arco: hacia abajo sonríe, hacia arriba se enoja o se pone triste
     const boca = c(new THREE.TorusGeometry(1, 0.45, 6, 16, Math.PI), new THREE.MeshStandardMaterial({ color: e.mujer ? '#8A3A36' : '#5A2E26', roughness: 0.6 }), [0, 6.6, 15.4], [3.4, 0.6, 1]);
     if (e.aros) [-1, 1].forEach(s => c(new THREE.TorusGeometry(1, 0.3, 8, 16), new THREE.MeshStandardMaterial({ color: '#C9C3B6', metalness: 0.8, roughness: 0.3 }), [s * 15.5, 7.5, -1], [1.8, 1.8, 1.8], [0, Math.PI / 2, 0]));
@@ -520,37 +558,39 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       [-1, 1].forEach(s => c(new THREE.TorusGeometry(1, 0.12, 6, 20), marco, [s * 5.6, 17, 15.8], [3.7, 3.1, 3.7]));
       c(cubo, marco, [0, 17.6, 16.2], [3.6, 0.5, 0.5]);
     }
-    if (e.cara === 'bigote') c(bola, pelo, [0, 8.8, 15], [6, 1.6, 2]);
-    if (e.cara === 'barba') { c(bola, pelo, [0, 8.8, 15], [6, 1.6, 2]); c(bola, pelo, [0, 4, 9], [12, 8.5, 9]); }
-    c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), pelo, [0, 15, -1], [15.8, 16.5, 16.8], [-0.3, 0, 0]);
-    c(bola, pelo, [0, 11, -6], [14, 11, 11]);
-    // mechones en la nuca y los costados, en dos tonos: de espaldas se lee pelo y no una bola lisa
-    const mechon = new THREE.MeshStandardMaterial({ color: new THREE.Color(e.pelo).multiplyScalar(0.78), roughness: 0.95 });
-    for (let k = 0; k < 9; k++) {
-      const a = Math.PI * (0.55 + k * 0.1125), r = 14.2 + (k % 2) * 0.8;
-      c(bola, k % 2 ? mechon : pelo, [Math.sin(a) * r, 9 + (k % 3) * 3.2, Math.cos(a) * r - 3], [3.6, 6.5, 3.2], [0.25 * Math.cos(a), a, 0]);
-    }
-    if (e.mujer) [-1, 1].forEach(s => c(bola, pelo, [s * 13.8, 9, 2], [3.2, e.peinado === 'melena' ? 14 : 9, 7]));
-    if (e.peinado === 'melena') c(bola, pelo, [0, 4, -7], [15.5, 20, 9]);
-    if (e.peinado === 'trenza') for (let k = 0; k < 7; k++) c(bola, pelo, [0, 4 - k * 5.2, -14 - k * 0.8], [4.2 - k * 0.25, 3.6, 3.8]);
-    if (e.sombrero === 'gorra') {
-      c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 21.5, 0], [16.6, 14, 16.6]);
-      c(recto, tinta, [0, 23, 16.4], [14, 1.6, 12.8], [-0.16, 0, 0]);
-      c(bola, new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.8 }), [0, 33.5, 0], [2.8, 1.9, 2.8]);
-    }
-    if (e.sombrero === 'boina') {
-      c(new THREE.CylinderGeometry(0.8, 1, 1, 24), tinta, [2.4, 26.8, 0], [20.8, 8.8, 20.8], [Math.PI, 0, -0.2]);
-      c(bola, tinta, [1.3, 32, 0], [2.4, 2.4, 2.4]);
-    }
-    if (e.sombrero === 'sombrero') {
-      c(recto, tinta, [0, 23.6, 0], [32, 2.9, 32]);
-      c(new THREE.CylinderGeometry(0.8, 1, 1, 24), tinta, [0, 32.4, 0], [16, 17.6, 16]);
-      c(recto, new THREE.MeshStandardMaterial({ color: '#B9A27A', roughness: 0.8 }), [0, 28.4, 0], [15.8, 3.5, 15.8]);
-    }
-    if (e.sombrero === 'gorro') {
-      c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 22, 0], [16.8, 18, 16.8]);
-      c(new THREE.CylinderGeometry(1, 1, 1, 24), new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 }), [0, 23.5, 0], [17.4, 4.4, 17.4]);
-      c(bola, new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 }), [0, 40, 0], [5, 5, 5]);
+    if (!modelo) {
+      if (e.cara === 'bigote') c(bola, pelo, [0, 8.8, 15], [6, 1.6, 2]);
+      if (e.cara === 'barba') { c(bola, pelo, [0, 8.8, 15], [6, 1.6, 2]); c(bola, pelo, [0, 4, 9], [12, 8.5, 9]); }
+      c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), pelo, [0, 15, -1], [15.8, 16.5, 16.8], [-0.3, 0, 0]);
+      c(bola, pelo, [0, 11, -6], [14, 11, 11]);
+      // mechones en la nuca y los costados, en dos tonos: de espaldas se lee pelo y no una bola lisa
+      const mechon = new THREE.MeshStandardMaterial({ color: new THREE.Color(e.pelo).multiplyScalar(0.78), roughness: 0.95 });
+      for (let k = 0; k < 9; k++) {
+        const a = Math.PI * (0.55 + k * 0.1125), r = 14.2 + (k % 2) * 0.8;
+        c(bola, k % 2 ? mechon : pelo, [Math.sin(a) * r, 9 + (k % 3) * 3.2, Math.cos(a) * r - 3], [3.6, 6.5, 3.2], [0.25 * Math.cos(a), a, 0]);
+      }
+      if (e.mujer) [-1, 1].forEach(s => c(bola, pelo, [s * 13.8, 9, 2], [3.2, e.peinado === 'melena' ? 14 : 9, 7]));
+      if (e.peinado === 'melena') c(bola, pelo, [0, 4, -7], [15.5, 20, 9]);
+      if (e.peinado === 'trenza') for (let k = 0; k < 7; k++) c(bola, pelo, [0, 4 - k * 5.2, -14 - k * 0.8], [4.2 - k * 0.25, 3.6, 3.8]);
+      if (e.sombrero === 'gorra') {
+        c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 21.5, 0], [16.6, 14, 16.6]);
+        c(recto, tinta, [0, 23, 16.4], [14, 1.6, 12.8], [-0.16, 0, 0]);
+        c(bola, new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.8 }), [0, 33.5, 0], [2.8, 1.9, 2.8]);
+      }
+      if (e.sombrero === 'boina') {
+        c(new THREE.CylinderGeometry(0.8, 1, 1, 24), tinta, [2.4, 26.8, 0], [20.8, 8.8, 20.8], [Math.PI, 0, -0.2]);
+        c(bola, tinta, [1.3, 32, 0], [2.4, 2.4, 2.4]);
+      }
+      if (e.sombrero === 'sombrero') {
+        c(recto, tinta, [0, 23.6, 0], [32, 2.9, 32]);
+        c(new THREE.CylinderGeometry(0.8, 1, 1, 24), tinta, [0, 32.4, 0], [16, 17.6, 16]);
+        c(recto, new THREE.MeshStandardMaterial({ color: '#B9A27A', roughness: 0.8 }), [0, 28.4, 0], [15.8, 3.5, 15.8]);
+      }
+      if (e.sombrero === 'gorro') {
+        c(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), tinta, [0, 22, 0], [16.8, 18, 16.8]);
+        c(new THREE.CylinderGeometry(1, 1, 1, 24), new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 }), [0, 23.5, 0], [17.4, 4.4, 17.4]);
+        c(bola, new THREE.MeshStandardMaterial({ color: e.manga, roughness: 0.95 }), [0, 40, 0], [5, 5, 5]);
+      }
     }
     // el mate va suelto en su propio grupo: lo levanta con la mano izquierda y lo vuelve a apoyar
     let mate = null, cuaderno = null;
@@ -572,6 +612,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     const labios = marca(0, 7, 18, cabeza), tope = marca(0, 42, 0, cabeza), pecho = marca(0, 58, 10);
     const apoyoDer = new THREE.Object3D(), apoyoIzq = new THREE.Object3D();
     apoyoDer.position.set(-30, 5 + HUNDIDA, 36); apoyoIzq.position.set(32, 5 + HUNDIDA, 32); grupo.add(apoyoDer, apoyoIzq);
+    const respira = torso.scale.y;
     soldar(cadera, [torso]); soldar(cabeza, [boca, ...cejas.map(x => x.m)]); soldar(grupo);
     cejas.forEach(x => { x.y = x.m.position.y; x.rz = x.m.rotation.z; });
     let parpadeo = 0, proximo = 2000, gesto = 'neutro', hasta = 0;
@@ -591,7 +632,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         cabeza.rotation.y += (giro * 0.55 - cabeza.rotation.y) * s;
         cabeza.rotation.x += ((this.sorbo ? -0.28 : 0.12 + 0.2 * lejos) - cabeza.rotation.x) * s;
         cabeza.rotation.z += ((this.pensando && !estira ? 0.11 : 0) - cabeza.rotation.z) * s;
-        torso.scale.y = 78 * (1 + 0.012 * Math.sin(ahora / 700));
+        torso.scale.y = respira * (1 + 0.012 * Math.sin(ahora / 700));
         if (ahora > proximo) { parpadeo = ahora; proximo = ahora + 2500 + Math.random() * 3500; }
         const k = ahora - parpadeo < 140 ? 0.12 : 1;
         ojos.forEach(o => {
