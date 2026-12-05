@@ -350,6 +350,182 @@ def superficie(obs, desde, hacia):
         if ok and (mejor is None or (p - Vector(desde)).length < (mejor[0] - Vector(desde)).length): mejor = (p, n)
     return [round(c, 2) for c in mejor[0]] + [round(c, 3) for c in mejor[1]]
 
+# ---------- el brazo: tramos rígidos que mesa.js pone con dos huesos (hombro-codo, codo-muñeca) y la mano con sus falanges ----------
+# cada tramo se modela en su propio marco: z a lo largo del hueso. Arriba x apunta hacia donde sale el codo;
+# en el antebrazo y la mano, y es el dorso y x el lado del pulgar (mano derecha). Los extremos son casquetes
+# centrados en la articulación, así el codo y la muñeca se doblan sin abrir costura.
+A_SUP, B_INF = 46, 40
+# se modela con esos largos y al final se lleva a la proporción del torso (hombro a cadera 64): brazo 37, antebrazo 32
+A_FIN, B_FIN = 37, 32
+
+def ajustar(obs, largo, nuevo, g):
+    """acorta el tramo entre sus dos articulaciones y lo afina; los casquetes siguen redondos"""
+    for ob in obs:
+        mover(ob, lambda p: Vector((p.x * g, p.y * g, p.z * g if p.z < 0 else (p.z * nuevo / largo if p.z < largo else nuevo + (p.z - largo) * g))))
+
+def loft(nombre, secciones, material, seg=32, expo=2.0, tapa0=True, tapa1=True):
+    """secciones: (z, rx, ry, cx, cy); cada anillo es una superelipse"""
+    bm = bmesh.new(); anillos = []
+    for z, rx, ry, cx, cy in secciones:
+        if rx < 1e-3: anillos.append([bm.verts.new((cx, cy, z))]); continue
+        fila = []
+        for i in range(seg):
+            a = 2 * math.pi * i / seg; c, s = math.cos(a), math.sin(a)
+            fila.append(bm.verts.new((cx + rx * math.copysign(abs(c) ** (2 / expo), c), cy + ry * math.copysign(abs(s) ** (2 / expo), s), z)))
+        anillos.append(fila)
+    for a, b in zip(anillos, anillos[1:]):
+        if len(a) == 1:
+            for i in range(seg): bm.faces.new((a[0], b[i], b[(i + 1) % seg]))
+        elif len(b) == 1:
+            for i in range(seg): bm.faces.new((a[(i + 1) % seg], a[i], b[0]))
+        else:
+            for i in range(seg): bm.faces.new((a[i], a[(i + 1) % seg], b[(i + 1) % seg], b[i]))
+    if tapa0 and len(anillos[0]) > 1: bm.faces.new(list(reversed(anillos[0])))
+    if tapa1 and len(anillos[-1]) > 1: bm.faces.new(anillos[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return malla(nombre, bm, material)
+
+def casquete(z, rx, ry, cx, cy, hacia):
+    """anillos que cierran en media esfera desde z hacia +1 o -1"""
+    r = (rx + ry) / 2
+    return [(z + hacia * r * math.sin(t), rx * math.cos(t), ry * math.cos(t), cx, cy) for t in (0.45, 0.85, 1.2, 1.45)] + [(z + hacia * r, 0, 0, cx, cy)]
+
+def suave(ob, nivel=1):
+    m = ob.modifiers.new('suave', 'SUBSURF'); m.levels = m.render_levels = nivel
+
+def manga_sup():
+    filas = [(0, 8.3, 8.1, 0, 0), (7, 8.6, 8.3, 0.3, 0), (18, 7.9, 7.6, 0.2, 0), (30, 7.4, 7.2, 0, 0), (40, 7.1, 7.0, 0, 0), (A_SUP, 6.9, 6.9, 0, 0)]
+    secs = list(reversed(casquete(0, 8.3, 8.1, 0, 0, -1))) + filas + casquete(A_SUP, 6.9, 6.9, 0, 0, 1)
+    ob = loft('manga_sup', secs, 'manga', 24)
+    # la tela se junta en pliegues del lado de adentro del codo y cae floja abajo del hombro
+    def tela(p):
+        a = math.atan2(p.y, p.x); adentro = max(0.0, -math.cos(a))
+        r = 0.45 * math.sin(p.z * 1.05 + 0.6 * math.sin(a * 2)) * adentro * lisa(28, 42, p.z) * lisa(A_SUP + 6, A_SUP - 2, p.z)
+        r += 0.25 * math.sin(p.z * 0.55 + a * 3) * lisa(10, 20, p.z) * lisa(36, 26, p.z)
+        d = Vector((p.x, p.y, 0))
+        return p if d.length < 1e-4 else p + d.normalized() * r
+    mover(ob, tela)
+    ruido(ob, 0.12, 0.25, 3)
+    suave(ob)
+    return [ob]
+
+def antebrazo_piel():
+    secs = list(reversed(casquete(0, 5.6, 5.0, 0, 0, -1))) + [(0, 5.6, 5.0, 0, 0), (6, 6.4, 5.4, 0.4, 0.3), (14, 6.0, 4.9, 0.3, 0.2), (24, 5.2, 4.1, 0.1, 0.1), (32, 4.7, 3.4, 0, 0), (B_INF, 4.5, 3.0, 0, 0)] + casquete(B_INF, 4.5, 3.0, 0, 0, 1)
+    ob = loft('antebrazo', secs, 'piel', 24, 2.3)
+    # cabeza del cúbito del lado del meñique y el tendón que baja al pulgar
+    inflar(ob, lambda p: 0.8 * campana(p, (-4.0, 1.8, 36.5), (1.4, 1.3, 1.8)) + 0.35 * campana(p, (3.6, 1.2, 30), (1.2, 1.0, 7)))
+    suave(ob)
+    return [ob]
+
+def antebrazo_manga():
+    cuerpo = [(10, 7.3, 6.8, 0.2, 0.1), (22, 6.6, 6.0, 0.1, 0), (29.5, 6.0, 5.2, 0, 0), (30.5, 5.7, 4.9, 0, 0), (31.5, 6.0, 5.0, 0, 0), (37.4, 6.0, 5.0, 0, 0)]
+    # el borde del puño entra hacia adentro, como una tela con espesor, y la muñeca sale de ahí
+    borde = [(38.0, 5.6, 4.6, 0, 0), (37.6, 4.9, 3.9, 0, 0), (36.4, 0, 0, 0, 0)]
+    secs = list(reversed(casquete(0, 7.2, 7.0, 0, 0, -1))) + [(0, 7.2, 7.0, 0, 0), (3, 7.3, 7.0, 0.1, 0)] + cuerpo + borde
+    ob = loft('manga_inf', secs, 'manga', 24)
+    def tela(p):
+        a = math.atan2(p.y, p.x)
+        r = 0.3 * math.sin(p.z * 0.9 + a * 2) * lisa(4, 10, p.z) * lisa(28, 20, p.z)
+        d = Vector((p.x, p.y, 0))
+        return p if d.length < 1e-4 else p + d.normalized() * r
+    mover(ob, tela)
+    ruido(ob, 0.1, 0.3, 7)
+    suave(ob)
+    return [ob]
+
+def guarda_puno():
+    return [loft('banda', [(32.4, 6.25, 5.25, 0, 0), (37.0, 6.25, 5.25, 0, 0)], 'banda', 36, tapa0=False, tapa1=False)]
+
+def arremangada():
+    rollo = loft('rollo', [(2.0, 6.0, 5.2, 0.4, 0.3), (2.8, 7.4, 6.6, 0.4, 0.3), (4.6, 7.9, 7.0, 0.4, 0.3), (6.6, 7.5, 6.5, 0.4, 0.3), (7.6, 6.2, 5.3, 0.4, 0.3)], 'manga', 24, tapa0=False, tapa1=False)
+    ruido(rollo, 0.3, 0.45, 11)
+    suave(rollo)
+    return [rollo]
+
+# la mano: palma con la eminencia del pulgar, nudillos, y cada dedo en falanges que mesa.js dobla
+DEDOS_MANO = [
+    # base (x, y, z), abre, radios (ancho, alto), largos, reposo, cierre
+    ((4.6, 0.3, 15.0), 0.07, (1.6, 1.35), (6.0, 3.9, 3.1), (0.18, 0.25, 0.15), (1.25, 1.45, 0.9)),
+    ((1.55, 0.4, 15.6), 0.0, (1.65, 1.4), (6.6, 4.3, 3.3), (0.26, 0.33, 0.18), (1.25, 1.45, 0.9)),
+    ((-1.55, 0.35, 15.0), -0.06, (1.52, 1.3), (6.2, 4.1, 3.2), (0.34, 0.42, 0.22), (1.25, 1.45, 0.9)),
+    ((-4.5, 0.15, 13.9), -0.14, (1.32, 1.15), (4.8, 3.0, 2.7), (0.42, 0.5, 0.25), (1.25, 1.45, 0.9)),
+]
+# el pulgar arranca en la muñeca: su primer tramo es el hueso que arma la eminencia de la palma
+PULGAR = ((3.3, -1.4, 3.0), (0.45, 0.45, -1.0), (2.2, 1.9), (6.2, 4.4, 3.6), (0.05, 0.12, 0.2), (0.45, 0.6, 0.7))
+
+def palma():
+    secs = list(reversed(casquete(-1, 4.1, 2.6, 0, 0.2, -1))) + [(-1, 4.1, 2.6, 0, 0.2), (2, 5.4, 2.6, 0.1, 0.3), (5, 6.4, 2.4, 0.2, 0.3), (9, 7.1, 2.3, 0.1, 0.4), (12.5, 7.3, 2.1, 0, 0.4), (14.8, 7.1, 1.8, 0, 0.45), (16.0, 6.8, 1.5, 0, 0.45), (16.8, 6.1, 1.0, 0, 0.45), (17.2, 4.4, 0.5, 0, 0.45), (17.3, 0, 0, 0, 0.45)]
+    ob = loft('palma', secs, 'piel', 28, 2.5)
+    def forma(p):
+        f = 1.8 * campana(p, (4.4, -1.6, 5.5), (2.8, 2.0, 4.2))
+        f += 0.9 * campana(p, (-5.6, -1.6, 8.5), (2.0, 1.6, 5.0))
+        f -= 0.8 * campana(p, (0.4, -2.6, 9.5), (3.6, 1.2, 4.0))
+        for (x, y, z), *_ in DEDOS_MANO:
+            f += 0.8 * campana(p, (x, 2.2, z - 0.6), (1.3, 1.0, 1.4))
+            f += 0.22 * campana(p, (x * 0.8, 2.6, 9), (0.6, 1.0, 5))
+        return f
+    inflar(ob, forma)
+    # el dorso arquea y la palma se ahueca un poco
+    mover(ob, lambda p: Vector((p.x, p.y + 0.5 * math.cos(min(1.0, abs(p.x) / 7.5) * math.pi / 2) * (1 if p.y > 0 else 0.3) - 0.04 * p.x * p.x * (1 if p.y < 0 else 0), p.z)))
+    suave(ob)
+    return ob
+
+def falange(nombre, w, t, l, punta):
+    e = 2.6
+    if punta:
+        secs = list(reversed(casquete(0, w, t, 0, 0, -1))) + [(0, w, t, 0, 0), (l * 0.45, w * 0.96, t * 0.95, 0, -0.05), (l * 0.75, w * 0.98, t * 0.9, 0, -0.12), (l * 0.92, w * 0.85, t * 0.75, 0, -0.1), (l * 1.0, w * 0.6, t * 0.55, 0, -0.05), (l * 1.06, w * 0.3, t * 0.3, 0, 0), (l * 1.08, 0, 0, 0, 0)]
+    else:
+        secs = list(reversed(casquete(0, w, t, 0, 0, -1))) + [(0, w, t, 0, 0), (l * 0.5, w * 0.92, t * 0.9, 0, -0.04), (l, w * 0.95, t * 0.95, 0, 0)] + casquete(l, w * 0.95, t * 0.95, 0, 0, 1)
+    ob = loft(nombre, secs, 'piel', 12, e)
+    # yema del lado de la palma
+    inflar(ob, lambda p: 0.18 * campana(p, (0, -t, l * 0.55), (w, 0.6, l * 0.35)))
+    suave(ob)
+    partes = [ob]
+    if punta:
+        bm = bmesh.new(); filas = []
+        for j in range(7):
+            v = j / 6; z = l * (0.4 + 0.5 * v); fila = []
+            ancho = 0.66 * w * (0.82 + 0.18 * math.sin(min(1.0, v * 3) * math.pi / 2)) * (1 - 0.35 * max(0.0, v - 0.7) / 0.3)
+            for i in range(7):
+                u = -1 + 2 * i / 6; x = ancho * u
+                f = z / l; alto = t * (0.95 - 0.05 * lisa(0.45, 0.75, f) - 0.17 * lisa(0.75, 0.92, f)) - 0.05 - 0.07 * lisa(0.45, 0.75, f)
+                y = alto * (1 - abs(x / w) ** e) ** (1 / e) + 0.06
+                fila.append(bm.verts.new((x, y, z)))
+            filas.append(fila)
+        for a, b in zip(filas, filas[1:]):
+            for i in range(6): bm.faces.new((a[i], b[i], b[i + 1], a[i + 1]))
+        una = malla(nombre + '_una', bm, 'una')
+        espesor(una, 0.08)
+        partes.append(una)
+    return partes
+
+def cuaternion_three(rx, ry, rz):
+    """el orden XYZ de three.js: R = Rx·Ry·Rz"""
+    from mathutils import Matrix
+    m = Matrix.Rotation(rx, 3, 'X') @ Matrix.Rotation(ry, 3, 'Y') @ Matrix.Rotation(rz, 3, 'Z')
+    q = m.to_quaternion()
+    return [round(q.x, 5), round(q.y, 5), round(q.z, 5), round(q.w, 5)]
+
+def brazo():
+    """las piezas sueltas para la vista y el diccionario para mesa.js"""
+    piezas = {'sup': manga_sup(), 'inf_piel': antebrazo_piel(), 'inf_liso': antebrazo_manga(), 'inf_guarda': guarda_puno(), 'rollo': arremangada(), 'palma': [palma()]}
+    ajustar(piezas['sup'], A_SUP, A_FIN, 0.9)
+    for c, g in (('inf_piel', 0.95), ('rollo', 0.95), ('inf_liso', 0.9), ('inf_guarda', 0.9)): ajustar(piezas[c], B_INF, B_FIN, g)
+    dedos = []
+    for k, ((x, y, z), abre, (w, t), largos, reposo, cierre) in enumerate(DEDOS_MANO):
+        fal = [falange('dedo%d_%d' % (k, j), w * 0.92 ** j, t * 0.92 ** j, l, j == len(largos) - 1) for j, l in enumerate(largos)]
+        dedos.append({'base': [x, y, z], 'q': cuaternion_three(0, abre, 0), 'largos': list(largos), 'reposo': list(reposo), 'cierre': list(cierre), 'obs': fal})
+    (x, y, z), (rx, ry, rz), (w, t), largos, reposo, cierre = PULGAR
+    fal = [falange('pulgar_%d' % j, w * 0.85 ** j, t * 0.85 ** j, l, j == len(largos) - 1) for j, l in enumerate(largos)]
+    dedos.append({'base': [x, y, z], 'q': cuaternion_three(rx, ry, rz), 'largos': list(largos), 'reposo': list(reposo), 'cierre': list(cierre), 'obs': fal})
+    return piezas, dedos
+
+def exportar_brazo(piezas, dedos):
+    datos = {'A': A_FIN, 'B': B_FIN}
+    for clave, obs in piezas.items(): datos[clave] = exportar(obs)
+    datos['dedos'] = [{**{k: v for k, v in d.items() if k != 'obs'}, 'falanges': [exportar(f) for f in d['obs']]} for d in dedos]
+    return datos
+
 personas, vistas = {}, {}
 for nombre, e in ELENCO.items():
     cab, orejas = craneo(e['mujer'])
@@ -368,8 +544,13 @@ for nombre, e in ELENCO.items():
     tri = sum(len(m['i']) for parte in ('cuerpo', 'cabeza') for m in personas[nombre][parte].values()) // 3
     print(nombre, 'triángulos', tri, 'escudo', escudo)
 
+# el brazo es uno solo para todas las personas: mesa.js lo escala con la altura de cada cual y lo espeja a la izquierda
+piezas, dedos = brazo()
+personas['brazo'] = exportar_brazo(piezas, dedos)
+for o in [o for obs in piezas.values() for o in obs] + [o for d in dedos for f in d['obs'] for o in f]: bpy.data.objects.remove(o)
+
 with open(OUT + '/personas.js', 'w', encoding='utf-8') as f:
-    f.write('// Quienes juegan en la mesa, modelados en Blender (blender/personas_blender.py). Por persona, cuerpo y cabeza; por material: p posiciones, n normales, i triángulos.\n')
+    f.write('// Quienes juegan en la mesa, modelados en Blender (blender/personas_blender.py). Por persona, cuerpo y cabeza; brazo, los tramos y las falanges de un brazo derecho. Por material: p posiciones, n normales, i triángulos.\n')
     f.write('window.PERSONAS3D = ' + json.dumps(personas, separators=(',', ':')) + ';\n')
 
 # ---------- vista: las cuatro en fila con los colores del juego ----------
