@@ -246,16 +246,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
 
   // ---------- brazos y personas ----------
   const recto = new THREE.CylinderGeometry(1, 1, 1, 24), bola = new THREE.SphereGeometry(1, 20, 14), cubo = new THREE.BoxGeometry(1, 1, 1);
-  // perfiles de brazo y antebrazo (de abajo hacia arriba, entre -0.5 y 0.5): bíceps y músculo del antebrazo, muñeca fina
+  // perfil de torno de abajo hacia arriba, entre -0.5 y 0.5
   const perfil = radios => new THREE.LatheGeometry(radios.map((r, k) => new THREE.Vector2(r, -0.5 + k / (radios.length - 1))), 22);
-  const geoSup = perfil([1, 1.04, 1.02, 0.94, 0.86, 0.82]), geoInf = perfil([0.9, 1, 0.97, 0.86, 0.74, 0.66]);
-  const R_SUP = 7, R_INF = 5.8;
-  const unir = (malla, a, b, radio) => {
-    const d = b.clone().sub(a), largo = d.length();
-    malla.position.copy(a).addScaledVector(d, 0.5);
-    malla.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
-    malla.scale.set(radio, largo, radio);
-  };
   // guarda pampa: rombos escalonados entre dos filetes
   function guarda(fondo, dibujo, vueltas = 3) {
     const c = document.createElement('canvas'); c.width = 128; c.height = 32;
@@ -359,104 +351,122 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   })();
   const pielDe = hex => new THREE.MeshStandardMaterial({ color: hex, map: texPiel, bumpMap: texPiel, bumpScale: 3, roughness: 0.68 });
   const rosado = hex => pielDe(new THREE.Color(hex).lerp(new THREE.Color('#B5544A'), 0.16));
-  // dedos de índice a meñique: x y z de la base, abertura, grosor, largo de cada falange y cuánto se doblan quietos
-  const DEDOS = [[2.75, 7.6, -0.05, 0.8, [2.5, 1.7, 1.4], [0.22, 0.28, 0.14]], [0.92, 8.0, 0, 0.84, [2.8, 1.9, 1.5], [0.32, 0.38, 0.2]],
-    [-0.92, 7.7, 0.04, 0.8, [2.6, 1.8, 1.4], [0.42, 0.48, 0.24]], [-2.6, 7.1, 0.1, 0.68, [2.0, 1.4, 1.15], [0.55, 0.58, 0.3]]];
-  function crearBrazo(estilo) {
-    const g = new THREE.Group();
-    const piel = pielDe(estilo.piel), punta = rosado(estilo.piel);
-    const una = new THREE.MeshStandardMaterial({ color: new THREE.Color(estilo.piel).lerp(new THREE.Color('#F4E4D8'), 0.55), roughness: 0.45 });
-    const manga = estilo.trama === undefined ? new THREE.MeshStandardMaterial({ color: estilo.manga, roughness: 0.95 })
-      : new THREE.MeshStandardMaterial({ map: tela(estilo.manga, estilo.tinta, estilo.trama, 2, 2), roughness: 0.95 });
-    const arremangada = estilo.puno === 'arremangada';
-    const sup = new THREE.Mesh(geoSup, manga), inf = new THREE.Mesh(geoInf, arremangada ? piel : manga), codo = new THREE.Mesh(bola, manga);
-    g.add(sup, inf, codo);
-    // pliegues de la tela cerca del codo: cada uno con su ancho y su torcida, como cae una manga de verdad
-    const pliegues = [[sup, 0.8, 0.09, 1.3], [sup, 0.9, -0.06, 1.0], [inf, 0.12, 0.1, 1.4], [inf, 0.3, -0.07, 1.1]].filter(([m]) => m.material === manga).map(([m, t, tuerce, grueso]) => {
-      const p = new THREE.Mesh(new THREE.TorusGeometry(1, 0.09 * grueso, 6, 22), manga); g.add(p); return { m, t, p, tuerce };
-    });
-    const mano = new THREE.Group();
-    const parte = (geo, m, p, s, padre = mano) => { const b = new THREE.Mesh(geo, m); b.position.set(...p); b.scale.set(...s); padre.add(b); return b; };
-    parte(bola, piel, [0, 0, 0], [2.4, 1.6, 2.6]);
-    parte(bola, piel, [0, 0.05, 4.0], [3.9, 1.05, 4.2]);
-    parte(bola, piel, [0, 0.3, 7.0], [4.0, 1.0, 1.5]);
-    parte(bola, piel, [2.6, -0.3, 2.2], [1.6, 1.2, 2.4]);
-    DEDOS.forEach(([x]) => parte(bola, piel, [x * 0.72, 1.12, 3.6], [0.32, 0.24, 2.7]).rotation.y = -x * 0.03);
-    const juntas = [];
-    const cadena = (padre, r, largos, reposo, cierre) => {
-      let p = padre;
-      largos.forEach((l, k) => {
-        const piv = new THREE.Group(); piv.position.z = k ? largos[k - 1] : 0; p.add(piv);
-        const f = new THREE.Mesh(new THREE.CapsuleGeometry(r * (1 - k * 0.09), l, 4, 12), k === largos.length - 1 ? punta : piel);
-        f.rotation.x = Math.PI / 2; f.position.z = l / 2; f.scale.z = 0.86; piv.add(f);
-        juntas.push({ piv, reposo: reposo[k], cierre: cierre[k] }); p = piv;
-      });
-      const l = largos[largos.length - 1], rr = r * (1 - (largos.length - 1) * 0.09);
-      parte(bola, una, [0, rr * 0.7, l * 0.62], [rr * 0.7, 0.2, rr * 0.85], p);
-    };
-    const dedos = DEDOS.map(([x, z, abre, r, largos, quieto]) => {
-      parte(bola, punta, [x, 0.6, z - 0.4], [r * 1.02, r * 0.85, r * 1.02]);
-      const base = new THREE.Group(); base.position.set(x, 0.25, z); base.rotation.y = abre; mano.add(base);
-      cadena(base, r, largos, quieto, [1.2, 1.4, 0.9]);
-      return base;
-    });
-    const pulgar = new THREE.Group(); pulgar.position.set(3.3, -0.3, 1.6); pulgar.rotation.set(0, 0.6, -0.85); mano.add(pulgar);
-    cadena(pulgar, 1.0, [2.4, 1.9], [0.25, 0.3], [0.6, 0.7]);
-
-    let rollo = null, puno = null, banda = null;
-    if (arremangada) { rollo = new THREE.Mesh(new THREE.TorusGeometry(1, 0.42, 10, 24), manga); g.add(rollo); }
-    else { puno = new THREE.Mesh(recto, manga); g.add(puno); }
-    if (estilo.puno === 'guarda') {
-      banda = new THREE.Mesh(recto, new THREE.MeshStandardMaterial({ map: guarda(estilo.manga, claro(estilo.manga) ? '#2B2219' : '#EDE6D6'), roughness: 0.95 }));
-      g.add(banda);
+  // el brazo viene de Blender (personas.js): manga, antebrazo, palma y cada falange en su propio marco. El izquierdo
+  // es el derecho espejado: x al revés y los triángulos dados vuelta, así la luz y las caras siguen bien
+  const BRAZO = window.PERSONAS3D.brazo;
+  function geoBrazo({ p, n, i }, espejo, banda) {
+    const pos = Array.from(p), nor = Array.from(n), idx = Array.from(i);
+    if (espejo) {
+      for (let k = 0; k < pos.length; k += 3) { pos[k] = -pos[k]; nor[k] = -nor[k]; }
+      for (let k = 0; k < idx.length; k += 3) [idx[k + 1], idx[k + 2]] = [idx[k + 2], idx[k + 1]];
     }
+    let z0 = Infinity, z1 = -Infinity;
+    for (let k = 2; k < pos.length; k += 3) { z0 = Math.min(z0, pos[k]); z1 = Math.max(z1, pos[k]); }
+    const uv = [];
+    for (let k = 0; k < pos.length; k += 3) uv.push(Math.atan2(pos[k], pos[k + 1]) / (2 * Math.PI) + 0.5, banda ? (pos[k + 2] - z0) / (z1 - z0) : pos[k + 2] / 40);
+    // la tela da la vuelta al brazo: donde un triángulo cruza la costura, sus vértices se duplican con u + 1
+    const copia = new Map();
+    for (let t = 0; t < idx.length; t += 3) {
+      const us = [0, 1, 2].map(j => uv[idx[t + j] * 2]);
+      if (Math.max(...us) - Math.min(...us) < 0.5) continue;
+      for (let j = 0; j < 3; j++) {
+        const v = idx[t + j];
+        if (uv[v * 2] >= 0.5) continue;
+        if (!copia.has(v)) { copia.set(v, pos.length / 3); pos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); nor.push(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]); uv.push(uv[v * 2] + 1, uv[v * 2 + 1]); }
+        idx[t + j] = copia.get(v);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    return geo;
+  }
+  const GEOS_BRAZO = [false, true].map(espejo => {
+    const parte = d => Object.fromEntries(Object.entries(d).map(([m, x]) => [m, geoBrazo(x, espejo, m === 'banda')]));
+    const G = {};
+    ['sup', 'inf_piel', 'inf_liso', 'inf_guarda', 'rollo', 'palma'].forEach(k => { G[k] = parte(BRAZO[k]); });
+    G.dedos = BRAZO.dedos.map(d => ({ ...d, base: espejo ? [-d.base[0], d.base[1], d.base[2]] : d.base, q: espejo ? [d.q[0], -d.q[1], -d.q[2], d.q[3]] : d.q, falanges: d.falanges.map(parte) }));
+    return G;
+  });
+  // marco de un tramo: z a lo largo del hueso y la otra dirección que diga ref
+  const eje = (o, z, x, y) => { const m = new THREE.Matrix4().makeBasis(x, y, z); o.quaternion.setFromRotationMatrix(m); };
+  function crearBrazo(estilo) {
+    const g = new THREE.Group(), G = GEOS_BRAZO[estilo.espejo ? 1 : 0], s = estilo.espejo ? -1 : 1;
+    const piel = pielDe(estilo.piel);
+    const M = {
+      piel,
+      una: new THREE.MeshStandardMaterial({ color: new THREE.Color(estilo.piel).lerp(new THREE.Color('#F4E4D8'), 0.45), roughness: 0.4 }),
+      manga: estilo.trama === undefined ? new THREE.MeshStandardMaterial({ color: estilo.manga, roughness: 0.95 })
+        : new THREE.MeshStandardMaterial({ map: tela(estilo.manga, estilo.tinta, estilo.trama, 2, 2), roughness: 0.95 }),
+      banda: new THREE.MeshStandardMaterial({ map: guarda(estilo.manga, claro(estilo.manga) ? '#2B2219' : '#EDE6D6'), roughness: 0.95 }),
+    };
+    const pon = (geos, padre) => Object.entries(geos).forEach(([m, geo]) => padre.add(new THREE.Mesh(geo, M[m])));
+    const sup = new THREE.Group(), inf = new THREE.Group(), mano = new THREE.Group();
+    g.add(sup, inf, mano);
+    pon(G.sup, sup);
+    if (estilo.puno === 'arremangada') { pon(G.inf_piel, inf); pon(G.rollo, inf); }
+    else { pon(G.inf_liso, inf); if (estilo.puno === 'guarda') pon(G.inf_guarda, inf); }
+    pon(G.palma, mano);
+    const juntas = [];
+    const dedos = G.dedos.map(d => {
+      const base = new THREE.Group(); base.position.set(...d.base); base.quaternion.set(...d.q); mano.add(base);
+      let p = base;
+      return d.falanges.map((f, k) => {
+        const piv = new THREE.Group(); piv.position.z = k ? d.largos[k - 1] : 0; p.add(piv); pon(f, piv);
+        juntas.push({ piv, reposo: d.reposo[k], cierre: d.cierre[k] }); p = piv;
+        return piv;
+      });
+    });
+    const parte = (geo, m, pos, esc, padre) => { const b = new THREE.Mesh(geo, m); b.position.set(...pos); b.scale.set(...esc); padre.add(b); return b; };
+    // lo que va en la muñeca se apoya en el antebrazo, justo después del puño
+    const B = BRAZO.B;
     if (estilo.accesorio === 'reloj') {
-      parte(new THREE.TorusGeometry(1, 0.17, 8, 28), new THREE.MeshStandardMaterial({ color: '#3A2618', roughness: 0.8 }), [0, 0, 0.5], [2.45, 1.68, 2.4]);
-      parte(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.8, roughness: 0.3 }), [0, 1.7, 0.5], [1.25, 0.6, 1.25]);
-      parte(recto, new THREE.MeshStandardMaterial({ color: '#EFE7D6', roughness: 0.4 }), [0, 2.02, 0.5], [1.02, 0.08, 1.02]);
+      parte(new THREE.TorusGeometry(1, 0.17, 8, 28), new THREE.MeshStandardMaterial({ color: '#3A2618', roughness: 0.8 }), [0, 0, B + 0.6], [4.75, 3.25, 3.8], inf);
+      parte(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.8, roughness: 0.3 }), [0, 3.5, B + 0.6], [2.0, 0.9, 2.0], inf);
+      parte(recto, new THREE.MeshStandardMaterial({ color: '#EFE7D6', roughness: 0.4 }), [0, 3.97, B + 0.6], [1.65, 0.1, 1.65], inf);
       const aguja = new THREE.MeshStandardMaterial({ color: '#1A140E' });
-      parte(cubo, aguja, [0, 2.1, 0.85], [0.12, 0.06, 0.7]);
-      parte(cubo, aguja, [0.25, 2.1, 0.5], [0.5, 0.06, 0.12]);
+      parte(cubo, aguja, [0, 4.07, B + 1.15], [0.18, 0.08, 1.1], inf);
+      parte(cubo, aguja, [s * 0.4, 4.07, B + 0.6], [0.8, 0.08, 0.18], inf);
     }
     if (estilo.accesorio === 'pulsera') {
-      parte(new THREE.TorusGeometry(1, 0.13, 8, 28), new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 0.9 }), [0, 0, 0.2], [2.5, 1.7, 2.5]);
-      parte(new THREE.TorusGeometry(1, 0.11, 8, 28), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }), [0, 0, 0.75], [2.45, 1.66, 2.5]);
-      parte(bola, new THREE.MeshStandardMaterial({ color: '#B9B4A8', metalness: 0.8, roughness: 0.35 }), [0, 1.75, 0.45], [0.45, 0.45, 0.45]);
+      parte(new THREE.TorusGeometry(1, 0.13, 8, 28), new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 0.9 }), [0, 0, B + 0.2], [4.7, 3.2, 4], inf);
+      parte(new THREE.TorusGeometry(1, 0.11, 8, 28), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }), [0, 0, B + 1.1], [4.6, 3.1, 4], inf);
+      parte(bola, new THREE.MeshStandardMaterial({ color: '#B9B4A8', metalness: 0.8, roughness: 0.35 }), [0, 3.5, B + 0.6], [0.7, 0.7, 0.7], inf);
     }
-    if (estilo.accesorio === 'anillo') {
-      const r = DEDOS[2][3];
-      parte(new THREE.TorusGeometry(r * 1.02, 0.28, 8, 18), new THREE.MeshStandardMaterial({ color: '#B89B5E', metalness: 0.8, roughness: 0.25 }), [0, 0, 1.0], [1, 1, 1], dedos[2]);
-    }
-    soldar(mano);
-    g.add(mano);
-    const k = estilo.escala || 1, RS = R_SUP * k, RI = R_INF * k;
-    mano.scale.set((estilo.espejo ? -1.6 : 1.6) * k, 1.6 * k, 1.6 * k);
+    // el anillo va en el anular y se dobla con el dedo
+    if (estilo.accesorio === 'anillo') parte(new THREE.TorusGeometry(1, 0.2, 8, 18), new THREE.MeshStandardMaterial({ color: '#B89B5E', metalness: 0.8, roughness: 0.25 }), [0, 0, 1.8], [1.62, 1.42, 1.4], dedos[2][0]);
+    const k = estilo.escala || 1, A = BRAZO.A * k, L = B * k;
+    [sup, inf, mano].forEach(o => o.scale.setScalar(k));
     let cerrada = 0;
+    const arriba = V(0, 1, 0);
     return {
       grupo: g,
-      largo: (46 + 40 + 14) * k,
+      largo: (BRAZO.A + B + 18) * k,
       // el codo se abre hacia codoDir; el brazo no pasa de su largo: si el blanco queda más lejos, la muñeca se queda corta
-      poner(hombro, destino, cerrar, codoDir = V(0, 1, 0)) {
+      poner(hombro, destino, cerrar, codoDir = V(0, 1, 0), piso = -Infinity) {
         const plano = destino.clone().sub(hombro).setY(0).normalize();
-        const muneca = destino.clone().addScaledVector(plano, -16 * k).setY(destino.y + 6 * k);
-        const A = 46 * k, B = 40 * k;
-        const eje = muneca.clone().sub(hombro); let d = eje.length(); eje.normalize();
-        if (d > (A + B) * 0.995) { d = (A + B) * 0.995; muneca.copy(hombro).addScaledVector(eje, d); }
-        const lado = codoDir.clone().addScaledVector(eje, -codoDir.dot(eje)).normalize();
-        const x = (d * d + A * A - B * B) / (2 * d), h = Math.sqrt(Math.max(0, A * A - x * x));
-        const pc = hombro.clone().addScaledVector(eje, x).addScaledVector(lado, h);
-        unir(sup, hombro, pc, RS); unir(inf, pc, muneca, RI);
-        codo.position.copy(pc); codo.scale.setScalar(arremangada ? RI * 0.95 : RS * 0.93);
-        pliegues.forEach(({ m, t, p, tuerce }) => {
-          const a = m === sup ? hombro : pc, b = m === sup ? pc : muneca, dir = b.clone().sub(a).normalize();
-          p.position.copy(a).lerp(b, t); p.quaternion.setFromUnitVectors(V(0, 0, 1), dir); p.rotateX(tuerce);
-          p.scale.setScalar((m === sup ? RS * 0.88 : RI * 0.98) + 0.25 * k);
-        });
-        const dir = muneca.clone().sub(pc).normalize();
-        if (rollo) { rollo.position.copy(pc).addScaledVector(dir, 4 * k); rollo.quaternion.setFromUnitVectors(V(0, 0, 1), dir); rollo.scale.setScalar(RI + 0.8 * k); }
-        if (puno) { puno.position.copy(muneca).addScaledVector(dir, -5.8 * k); puno.quaternion.setFromUnitVectors(V(0, 1, 0), dir); puno.scale.set(4.4 * k, 7 * k, 4.4 * k); }
-        if (banda) { banda.position.copy(muneca).addScaledVector(dir, -5.5 * k); banda.quaternion.setFromUnitVectors(V(0, 1, 0), dir); banda.scale.set(4.46 * k, 2.6 * k, 4.46 * k); }
+        const muneca = destino.clone().addScaledVector(plano, -18 * k).setY(destino.y + 6 * k);
+        const ej = muneca.clone().sub(hombro); let d = ej.length(); ej.normalize();
+        if (d > (A + L) * 0.995) { d = (A + L) * 0.995; muneca.copy(hombro).addScaledVector(ej, d); }
+        const x = (d * d + A * A - L * L) / (2 * d), h = Math.sqrt(Math.max(0, A * A - x * x));
+        // el codo cuelga hacia codoDir; si así quedara metido en la mesa, se levanta lo justo
+        let lado, pc;
+        for (let sube = 0; sube <= 3; sube += 0.5) {
+          const c = codoDir.clone(); c.y += sube;
+          lado = c.addScaledVector(ej, -c.dot(ej)).normalize();
+          pc = hombro.clone().addScaledVector(ej, x).addScaledVector(lado, h);
+          if (pc.y >= piso) break;
+        }
         mano.position.copy(muneca); mano.lookAt(muneca.clone().add(plano)); mano.rotateX(0.22);
+        // arriba, la tela de adentro del codo mira al otro lado del codo; abajo, el dorso sigue al de la mano
+        const zs = pc.clone().sub(hombro).normalize(), xs = lado.clone().addScaledVector(zs, -lado.dot(zs)).normalize().multiplyScalar(s);
+        sup.position.copy(hombro); eje(sup, zs, xs, zs.clone().cross(xs));
+        const zi = muneca.clone().sub(pc).normalize();
+        const my = V(0, 1, 0).applyQuaternion(mano.quaternion), mz = V(0, 0, 1).applyQuaternion(mano.quaternion);
+        const yi = my.addScaledVector(mz, -Math.max(0, zi.dot(arriba))); yi.addScaledVector(zi, -yi.dot(zi)).normalize();
+        inf.position.copy(pc); eje(inf, zi, yi.clone().cross(zi), yi);
         cerrada += ((cerrar ? 1 : 0) - cerrada) * 0.25;
         juntas.forEach(j => { j.piv.rotation.x = j.reposo + cerrada * j.cierre; });
       },
@@ -608,10 +618,10 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       pieza(recto, new THREE.MeshStandardMaterial({ color: '#6E2A2A', roughness: 0.6 }), [60, 2.6 + HUNDIDA, 34], [0.9, 20, 0.9], grupo, [Math.PI / 2, 0, 0.9]);
     }
     const marca = (x, y, z, padre = cadera) => { const o = new THREE.Object3D(); o.position.set(x, y, z); padre.add(o); return o; };
-    const hombroDer = marca(-35, 64, 2), hombroIzq = marca(35, 64, 2);
+    const ho = e.mujer ? 27 : 30, hombroDer = marca(-ho, 65, 1), hombroIzq = marca(ho, 65, 1);
     const labios = marca(0, 7, 18, cabeza), tope = marca(0, 42, 0, cabeza), pecho = marca(0, 58, 10);
     const apoyoDer = new THREE.Object3D(), apoyoIzq = new THREE.Object3D();
-    apoyoDer.position.set(-30, 5 + HUNDIDA, 36); apoyoIzq.position.set(32, 5 + HUNDIDA, 32); grupo.add(apoyoDer, apoyoIzq);
+    apoyoDer.position.set(-25, 5 + HUNDIDA, 36); apoyoIzq.position.set(25, 5 + HUNDIDA, 36); grupo.add(apoyoDer, apoyoIzq);
     const respira = torso.scale.y;
     soldar(cadera, [torso]); soldar(cabeza, [boca, ...cejas.map(x => x.m)]); soldar(grupo);
     cejas.forEach(x => { x.y = x.m.position.y; x.rz = x.m.rotation.z; });
@@ -801,11 +811,11 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         B.vara.position.copy(mano); B.vara.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
         B.vara.palo.scale.y = largo; B.vara.palo.position.y = largo / 2; B.vara.tope.position.y = largo;
       }
-      B.der.poner(hombro, mano, B.cerrar || falta > 0, V(-0.85, 0.5, 0).applyQuaternion(q));
+      B.der.poner(hombro, mano, B.cerrar || falta > 0, V(-0.55, -0.25, -0.8).applyQuaternion(q), Y + 7 * g.scale.x);
       sombrear(B.sombraDer, mano, true);
       if (B.izq) {
         B.puntaIzq.lerp(izq ? izq.p : P.apoyoIzq.getWorldPosition(V(0, 0, 0)), 1 - Math.exp(-dt * 9));
-        B.izq.poner(P.hombroIzq.getWorldPosition(V(0, 0, 0)), B.puntaIzq, izq ? izq.cerrar : false, V(0.85, 0.4, 0).applyQuaternion(q));
+        B.izq.poner(P.hombroIzq.getWorldPosition(V(0, 0, 0)), B.puntaIzq, izq ? izq.cerrar : false, V(0.55, -0.25, -0.8).applyQuaternion(q), Y + 7 * g.scale.x);
         sombrear(B.sombraIzq, B.puntaIzq, true);
         // el mate viaja dentro de la mano mientras lo lleva
         if (P.mate) {
