@@ -1,0 +1,348 @@
+"""Quienes juegan en la mesa del TEG La Pampa, modelados en Blender.
+Exporta personas.js (geometría indexada por persona, por parte y por material) y renderiza una vista de las cuatro.
+Se modela directo en las coordenadas del juego (y arriba, la cara mira a +z), con las medidas de crearPersona en mesa.js:
+cuerpo con origen en la cadera, cabeza con origen arriba del cuello (cadera y 86). Ojos, cejas, boca, aros, anteojos,
+escudo y utilería siguen en three.js porque se mueven o cambian; acá va lo que da la forma.
+Uso: blender -b -P personas_blender.py -- <carpeta de salida>"""
+import bpy, bmesh, math, json, sys
+from mathutils import Vector, noise
+
+OUT = sys.argv[sys.argv.index('--') + 1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+
+MATERIALES = ['ropa', 'piel', 'pelo', 'tinta', 'banda', 'poncho', 'guarda', 'panuelo']
+
+def lisa(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+def campana(p, c, r):
+    return math.exp(-sum(((p[i] - c[i]) / r[i]) ** 2 for i in range(3)))
+
+def malla(nombre, bm, material):
+    me = bpy.data.meshes.new(nombre); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(nombre, me); bpy.context.collection.objects.link(ob)
+    ob['material'] = material
+    for p in me.polygons: p.use_smooth = True
+    return ob
+
+def esfera(nombre, c, r, material, sub=4):
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1)
+    for v in bm.verts: v.co = Vector((c[0] + v.co.x * r[0], c[1] + v.co.y * r[1], c[2] + v.co.z * r[2]))
+    return malla(nombre, bm, material)
+
+def torno(nombre, filas, material, seg=48, tapa_abajo=True, tapa_arriba=True):
+    """filas: (y, radio x, radio z) de abajo hacia arriba; radio 0 cierra en punta."""
+    bm = bmesh.new(); anillos = []
+    for y, rx, rz in filas:
+        if rx < 1e-4: anillos.append([bm.verts.new((0, y, 0))])
+        else: anillos.append([bm.verts.new((rx * math.sin(2 * math.pi * i / seg), y, rz * math.cos(2 * math.pi * i / seg))) for i in range(seg)])
+    for a, b in zip(anillos, anillos[1:]):
+        if len(a) == 1:
+            for i in range(seg): bm.faces.new((a[0], b[(i + 1) % seg], b[i]))
+        elif len(b) == 1:
+            for i in range(seg): bm.faces.new((a[i], a[(i + 1) % seg], b[0]))
+        else:
+            for i in range(seg): bm.faces.new((a[i], a[(i + 1) % seg], b[(i + 1) % seg], b[i]))
+    if tapa_arriba and len(anillos[-1]) > 1: bm.faces.new(anillos[-1])
+    if tapa_abajo and len(anillos[0]) > 1: bm.faces.new(list(reversed(anillos[0])))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return malla(nombre, bm, material)
+
+def tubo(nombre, puntos, radios, material, seg=12):
+    bm = bmesh.new(); anillos = []
+    pts = [Vector(p) for p in puntos]
+    for k, p in enumerate(pts):
+        d = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
+        a = d.cross(Vector((0, 1, 0)) if abs(d.y) < 0.9 else Vector((1, 0, 0))).normalized(); b = d.cross(a)
+        r = radios[k] if isinstance(radios, (list, tuple)) else radios
+        anillos.append([bm.verts.new(p + (a * math.cos(2 * math.pi * i / seg) + b * math.sin(2 * math.pi * i / seg)) * r) for i in range(seg)])
+    for a, b in zip(anillos, anillos[1:]):
+        for i in range(seg): bm.faces.new((a[i], a[(i + 1) % seg], b[(i + 1) % seg], b[i]))
+    bm.faces.new(list(reversed(anillos[0]))); bm.faces.new(anillos[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return malla(nombre, bm, material)
+
+def mover(ob, f):
+    for v in ob.data.vertices: v.co = f(v.co.copy())
+    ob.data.update()
+
+def ruido(ob, fuerza, escala, semilla=0.0):
+    mover(ob, lambda p: p + noise.noise_vector(p * escala + Vector((semilla, semilla * 1.7, 0))) * fuerza)
+
+def espesor(ob, grosor):
+    m = ob.modifiers.new('espesor', 'SOLIDIFY'); m.thickness = grosor; m.offset = 1; m.use_even_offset = True
+
+def inflar(ob, cuanto):
+    """corre cada vértice por su normal lo que diga cuanto(p)"""
+    ob.data.update()
+    nuevos = [v.co + v.normal * cuanto(v.co) for v in ob.data.vertices]
+    for v, p in zip(ob.data.vertices, nuevos): v.co = p
+    ob.data.update()
+
+def copiar(ob, nombre, material):
+    me = ob.data.copy(); c = bpy.data.objects.new(nombre, me); bpy.context.collection.objects.link(c); c['material'] = material
+    return c
+
+# ---------- la cabeza: una esfera que se esculpe con campanas suaves, a la medida de los ojos y la boca de mesa.js ----------
+def craneo(mujer):
+    h = esfera('craneo', (0, 14, 0), (15, 18, 16), 'piel', 5)
+    angosta = 0.34 if mujer else 0.24
+    def forma(p):
+        x, y, z = p
+        t = lisa(10, -4, y)
+        x *= 1 - angosta * t
+        if z > 0: z += 1.4 * t * (z / 16)
+        if z < 0 and y > 10: z *= 1.06
+        q = Vector((x, y, z))
+        d = 0.0
+        for s in (-1, 1):
+            d += 1.3 * campana(q, (s * 6, 20.6, 14), (5.2, 1.8, 4))
+            d -= 1.1 * campana(q, (s * 5.5, 16.8, 15), (3.2, 2.6, 3))
+            d += 0.9 * campana(q, (s * 9, 12.5, 12), (4, 3, 5))
+            x += s * 0.6 * campana(q, (s * 9, 12.5, 12), (4, 3, 5))
+        nariz = 4.2 * campana(q, (0, 12.8, 15), (1.9 if mujer else 2.3, 4.6, 4)) + 1.6 * campana(q, (0, 10.6, 16), (2.6, 1.8, 3))
+        d += nariz + 0.9 * campana(q, (0, 7, 14), (6, 3.5, 4)) - 0.5 * campana(q, (0, 4.6, 14.5), (3.5, 0.9, 3)) + 1.3 * campana(q, (0, 1.2, 12), (4, 2.6, 4))
+        if z > 4: z += d
+        return Vector((x, y, z))
+    mover(h, forma)
+    orejas = []
+    for s in (-1, 1):
+        o = esfera('oreja', (s * 14.6, 13.5, -1.5), (1.7, 5.2, 3.4), 'piel', 3)
+        mover(o, lambda p, s=s: p - Vector((s * 0.9, 0, 0)) * campana(p, (s * 15.6, 13.5, -1.2), (1, 3.2, 2)))
+        orejas.append(o)
+    return h, orejas
+
+# el pelo es una cáscara apenas más grande que el cráneo, recortada en la línea del pelo, con mechones que bajan de la coronilla
+def pelo(peinado, entradas=False):
+    p = esfera('pelo', (0, 15, -1), (15.9, 18.8, 17.1), 'pelo', 4)
+    frente = 25.5 if entradas else 23.2
+    largo = peinado == 'melena'
+    def linea(q):
+        a = abs(math.atan2(q.x, q.z))
+        y = frente + (12.5 - frente) * lisa(0.35, 1.45, a) + ((-2 if largo else 3.5) - 12.5) * lisa(1.45, 2.7, a)
+        if entradas: y += 2.6 * campana(Vector((a, 0, 0)), (0.75, 0, 0), (0.25, 1, 1))
+        return y
+    # fuera de la línea del pelo la cáscara se hunde debajo de la piel: el borde queda parejo y no dentado
+    tiene = {i: lisa(-1.4, 1.4, v.co.y - linea(v.co)) for i, v in enumerate(p.data.vertices)}
+    if largo:
+        mover(p, lambda q: Vector((q.x * (1 + 0.05 * lisa(10, -2, q.y)), 10 + (q.y - 10) * 1.9, q.z)) if q.y < 10 and q.z < 6 else q)
+    def mechones(q):
+        a = math.atan2(q.x, q.z)
+        return 0.9 + 0.45 * math.sin(a * 26 + q.y * 0.12) + 0.6 * noise.noise(q * 0.22)
+    p.data.update()
+    nuevos = [v.co + v.normal * (tiene[i] * mechones(v.co) - (1 - tiene[i]) * 3.6) for i, v in enumerate(p.data.vertices)]
+    for v, q in zip(p.data.vertices, nuevos): v.co = q
+    espesor(p, 1.1)
+    return p
+
+def trenza():
+    partes = []
+    for k in range(8):
+        y = 5 - k * 4.6; z = -15.5 - k * 0.9; s = 1 if k % 2 else -1
+        e = esfera('trenza%d' % k, (s * 0.9, y, z), (4.3 - k * 0.22, 3.4, 3.7 - k * 0.12), 'pelo', 3)
+        mover(e, lambda q, s=s: q + Vector((0, s * 0.25 * (q.x - s * 0.9), 0)))
+        ruido(e, 0.25, 0.6, k)
+        partes.append(e)
+    partes.append(esfera('atadura', (0, -29.6, -22.4), (2.3, 1.3, 2.3), 'banda', 3))
+    return partes
+
+def barba():
+    b, orejas = craneo(False)
+    for o in orejas: bpy.data.objects.remove(o)
+    b.name = 'barba'; b['material'] = 'pelo'
+    def cuanto(q):
+        boca = campana(q, (0, 6.6, 15), (5.2, 2.2, 4))
+        m = lisa(-1.4, 1.4, 8.2 + 3.5 * lisa(5, 13, abs(q.x)) - q.y) * lisa(-8, -4, q.z)
+        return m * ((1.2 + 1.6 * lisa(9, 1, q.y)) * (1 - 0.85 * boca) + 0.4 * noise.noise(q * 0.5)) - (1 - m) * 3.2
+    inflar(b, cuanto)
+    return b
+
+def bigote(canoso):
+    pts = [(-6.4, 7.6, 15.2), (-3.4, 8.8, 17.4), (0, 9.2, 18.2), (3.4, 8.8, 17.4), (6.4, 7.6, 15.2)]
+    b = tubo('bigote', pts, [0.7, 1.35, 1.2, 1.35, 0.7], 'pelo', 12)
+    ruido(b, 0.18, 0.9, 3)
+    return b
+
+# ---------- lo que lleva en la cabeza ----------
+def gorra():
+    copa = torno('gorra', [(19.5, 16.4, 16.4), (24, 16.6, 16.6), (28, 15.4, 15.4), (31.5, 12.6, 12.6), (34, 8, 8), (35.4, 0, 0)], 'tinta', 48, tapa_abajo=False)
+    mover(copa, lambda q: q - Vector((q.x, 0, q.z)).normalized() * 0.32 * max(0, math.cos(6 * math.atan2(q.x, q.z))) ** 12 if q.y > 21 else q)
+    espesor(copa, 0.8)
+    bm = bmesh.new(); filas = []
+    for j in range(9):
+        t = j / 8; z = 13.5 + 13.5 * t; ancho = 14.2 * math.sqrt(max(0.0, 1 - (t * 0.92) ** 2)) + 1
+        filas.append([bm.verts.new((ancho * (i / 10 - 1), 22.8 - 3.2 * t - 0.9 * (i / 10 - 1) ** 2 * (1 - t), z)) for i in range(21)])
+    for a, b in zip(filas, filas[1:]):
+        for i in range(20): bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
+    visera = malla('visera', bm, 'tinta'); espesor(visera, 1.4)
+    boton = esfera('boton', (0, 35.4, 0), (2.4, 1.4, 2.4), 'banda', 3)
+    return [copa, visera, boton]
+
+def boina():
+    b = torno('boina', [(21.2, 15.8, 15.8), (22.4, 16.6, 16.6), (24.5, 20.8, 20.8), (27.4, 21.6, 21.6), (29.6, 17, 17), (30.8, 9, 9), (31.3, 0, 0)], 'tinta', 56, tapa_abajo=False)
+    mover(b, lambda q: q + Vector((0, 0.5 * noise.noise(q * 0.12), 0)))
+    espesor(b, 0.9)
+    pito = tubo('pito', [(0, 30.8, 0), (0.4, 33, 0.2)], [0.9, 0.6], 'tinta', 8)
+    for o in (b, pito):
+        mover(o, lambda q: Vector((q.x * math.cos(-0.2) - (q.y - 22) * math.sin(-0.2) + 2.4, q.x * math.sin(-0.2) + (q.y - 22) * math.cos(-0.2) + 22, q.z)))
+    return [b, pito]
+
+def sombrero():
+    ala = torno('ala', [(23.2, 15.6, 15.6), (23.6, 33, 33)], 'tinta', 64, tapa_abajo=False, tapa_arriba=False)
+    mover(ala, lambda q: q + Vector((0, 0.012 * max(0, math.hypot(q.x, q.z) - 24) ** 2 * (0.55 + 0.45 * abs(q.x) / max(1, math.hypot(q.x, q.z))), 0)))
+    espesor(ala, 1.4)
+    copa = torno('copa', [(23.4, 15.8, 15.8), (30, 15.4, 15.4), (37, 14.6, 14.6), (40.4, 13.4, 13.4), (41, 0, 0)], 'tinta', 56, tapa_abajo=False)
+    mover(copa, lambda q: q - Vector((0, 3.2 * campana(q, (0, 41, 0), (6.5, 9, 9)) + 1.6 * campana(q, (0, 39, 13), (4, 5, 3)), 0)))
+    cinta = torno('cinta', [(24.2, 15.95, 15.95), (28.2, 15.6, 15.6)], 'banda', 56, tapa_abajo=False, tapa_arriba=False)
+    espesor(cinta, 0.4)
+    return [ala, copa, cinta]
+
+def gorro():
+    g = torno('gorro', [(23.6, 17, 17), (28, 17.2, 17.2), (34, 15.6, 15.6), (38.5, 11.4, 11.4), (40.6, 5, 5), (41.2, 0, 0)], 'tinta', 72, tapa_abajo=False)
+    mover(g, lambda q: q + Vector((q.x, 0, q.z)).normalized() * 0.28 * math.cos(36 * math.atan2(q.x, q.z)) * lisa(41, 30, q.y))
+    puno = torno('puno', [(19.8, 17.4, 17.4), (20.6, 18, 18), (25.6, 17.9, 17.9), (26.4, 17.2, 17.2)], 'banda', 72, tapa_abajo=False, tapa_arriba=False)
+    mover(puno, lambda q: q + Vector((q.x, 0, q.z)).normalized() * 0.4 * math.cos(44 * math.atan2(q.x, q.z)))
+    espesor(puno, 0.8)
+    pompon = esfera('pompon', (0, 43.5, 0), (5.2, 4.8, 5.2), 'banda', 4)
+    ruido(pompon, 0.9, 0.9, 7)
+    return [g, puno, pompon]
+
+# ---------- el cuerpo, de la cadera al cuello ----------
+def cuerpo(e):
+    mujer = e['mujer']; k = 0.9 if mujer else 1.0
+    # el corte del torso es una caja redondeada que se vuelve más cuadrada en los hombros, que bajan en pendiente hasta el cuello
+    filas = [(0, 29 * k, 19), (14, 29.5 * k, 19.5), (28, 31.5 * k, 20.5), (40, 34 * k, 21.5), (50, 36 * k, 21.5), (60, 37.5 * k, 20.5),
+             (65, 37 * k, 19.5), (69.5, 33 * k, 17), (73, 25, 13.5), (76, 15, 10.5), (78, 9.5, 8.5)]
+    torso = torno('torso', filas, 'ropa', 72)
+    def caja(q):
+        x, y, z = q
+        cuadra = 0.12 * lisa(40, 64, y) * lisa(74, 68, y)
+        a = math.atan2(x, z); f = 1 + cuadra * (abs(math.sin(2 * a)))
+        x *= f; z *= 1 + cuadra * 0.4 * abs(math.sin(2 * a))
+        if mujer and z > 0: z += 1.6 * campana(q, (8, 50, 20), (6, 5, 6)) + 1.6 * campana(q, (-8, 50, 20), (6, 5, 6))
+        if z > 0: z += 0.35 * math.sin(y * 0.9 + x * 0.12) * lisa(30, 6, y)
+        for s in (-1, 1): x += s * 1.6 * campana(Vector((x, y, z)), (s * 36 * k, 62, 0), (6, 6, 10))
+        return Vector((x, y, z))
+    mover(torso, caja)
+    ruido(torso, 0.35, 0.18, 2)
+    cuello = torno('cuello', [(70, 7.2 if mujer else 7.8, 7.2 if mujer else 7.8), (82, 6.6 if mujer else 7.4, 6.6 if mujer else 7.4), (92, 6.8, 6.8)], 'piel', 32)
+    partes = [torso, cuello]
+    if e['cuello'] == 'poncho':
+        caida = [(38, 44.8, 28), (48, 44.6, 27.8), (58, 44, 27.5), (68, 40.8, 25.5), (74.8, 28, 17.5), (78, 12, 8)]
+        manta = torno('poncho', caida, 'poncho', 96, tapa_abajo=False, tapa_arriba=False)
+        mover(manta, lambda q: q + Vector((q.x, 0, q.z)).normalized() * 1.3 * math.sin(9 * math.atan2(q.x, q.z) + 0.4) * lisa(66, 40, q.y))
+        espesor(manta, 0.9)
+        franja = torno('guarda', [(38.6, 45.2, 28.3), (44.4, 45.1, 28.2)], 'guarda', 96, tapa_abajo=False, tapa_arriba=False)
+        mover(franja, lambda q: q + Vector((q.x, 0, q.z)).normalized() * (1.25 + 1.3 * math.sin(9 * math.atan2(q.x, q.z) + 0.4)))
+        flecos = []
+        for i in range(56):
+            a = 2 * math.pi * i / 56; r = 1 + 1.3 * math.sin(9 * a + 0.4) / 45
+            x, z = 44.9 * r * math.sin(a), 28.1 * r * math.cos(a)
+            flecos.append(tubo('fleco', [(x, 38.8, z), (x * 1.01, 34.5, z * 1.01)], [0.45, 0.3], 'poncho', 5))
+        partes += [manta, franja] + flecos
+    else:
+        rollo = torno('rollo', [(75.5, 9.8, 9.2), (77.2, 11.8, 11), (79.6, 11.8, 11), (81.4, 9.2, 8.6)], 'panuelo', 40, tapa_abajo=False, tapa_arriba=False)
+        ruido(rollo, 0.5, 0.35, 5)
+        espesor(rollo, 0.8)
+        nudo = esfera('nudo', (0, 77.2, 12.2), (3, 2.6, 2.4), 'panuelo', 3)
+        puntas = [tubo('punta', [(s * 1.2, 76.2, 12.6), (s * 3.2, 70.5, 15.4), (s * 4.6, 65.5, 16.4)], [2.4, 1.9, 0.5], 'panuelo', 8) for s in (-1, 1)]
+        partes += [rollo, nudo] + puntas
+    return partes
+
+ELENCO = {
+    'celeste': {'mujer': True, 'peinado': 'melena', 'cuello': 'panuelo', 'sombrero': gorra, 'cara': None},
+    'ramon': {'mujer': False, 'peinado': 'corto', 'cuello': 'panuelo', 'sombrero': boina, 'cara': 'bigote'},
+    'hugo': {'mujer': False, 'peinado': 'corto', 'cuello': 'poncho', 'sombrero': sombrero, 'cara': 'barba', 'entradas': True},
+    'nelida': {'mujer': True, 'peinado': 'trenza', 'cuello': 'poncho', 'sombrero': gorro, 'cara': None},
+}
+
+def aplicar(ob):
+    for o in bpy.context.selected_objects: o.select_set(False)
+    ob.select_set(True); bpy.context.view_layer.objects.active = ob
+    for m in list(ob.modifiers): bpy.ops.object.modifier_apply(modifier=m.name)
+    ob.select_set(False)
+
+def exportar(obs):
+    """por material: vértices únicos con su normal de esquina, índices de triángulos"""
+    datos = {}
+    for ob in obs:
+        aplicar(ob)
+        me = ob.data; me.calc_loop_triangles(); cn = me.corner_normals
+        d = datos.setdefault(ob['material'], {'p': [], 'n': [], 'i': [], '_': {}})
+        for tri in me.loop_triangles:
+            for li in tri.loops:
+                v = me.vertices[me.loops[li].vertex_index].co; n = cn[li].vector
+                clave = (round(v.x, 2), round(v.y, 2), round(v.z, 2), round(n.x, 2), round(n.y, 2), round(n.z, 2))
+                if clave not in d['_']:
+                    d['_'][clave] = len(d['p']) // 3; d['p'] += clave[:3]; d['n'] += clave[3:]
+                d['i'].append(d['_'][clave])
+    for d in datos.values(): del d['_']
+    return datos
+
+def superficie(obs, desde, hacia):
+    """dónde pega un rayo contra el cuerpo: así el escudo se apoya justo sobre la tela"""
+    mejor = None
+    for ob in obs:
+        ok, p, n, _ = ob.ray_cast(Vector(desde), (Vector(hacia) - Vector(desde)).normalized())
+        if ok and (mejor is None or (p - Vector(desde)).length < (mejor[0] - Vector(desde)).length): mejor = (p, n)
+    return [round(c, 2) for c in mejor[0]] + [round(c, 3) for c in mejor[1]]
+
+personas, vistas = {}, {}
+for nombre, e in ELENCO.items():
+    cab, orejas = craneo(e['mujer'])
+    cabeza = [cab] + orejas + [pelo(e['peinado'], e.get('entradas', False))] + e['sombrero']()
+    if e['peinado'] == 'trenza': cabeza += trenza()
+    if e['cara'] == 'barba': cabeza += [barba(), bigote(True)]
+    if e['cara'] == 'bigote': cabeza.append(bigote(False))
+    cuer = cuerpo(e)
+    bpy.context.view_layer.update()
+    for o in cuer: aplicar(o)
+    bpy.context.view_layer.update()
+    vestido = [o for o in cuer if o['material'] in ('ropa', 'poncho')]
+    escudo = superficie(vestido, (11, 54 if e['cuello'] != 'poncho' else 51, 60), (11, 54 if e['cuello'] != 'poncho' else 51, 0))
+    personas[nombre] = {'cuerpo': exportar(cuer), 'cabeza': exportar(cabeza), 'escudo': escudo}
+    vistas[nombre] = (cuer, cabeza)
+    tri = sum(len(m['i']) for parte in ('cuerpo', 'cabeza') for m in personas[nombre][parte].values()) // 3
+    print(nombre, 'triángulos', tri, 'escudo', escudo)
+
+with open(OUT + '/personas.js', 'w', encoding='utf-8') as f:
+    f.write('// Quienes juegan en la mesa, modelados en Blender (blender/personas_blender.py). Por persona, cuerpo y cabeza; por material: p posiciones, n normales, i triángulos.\n')
+    f.write('window.PERSONAS3D = ' + json.dumps(personas, separators=(',', ':')) + ';\n')
+
+# ---------- vista: las cuatro en fila con los colores del juego ----------
+def hex2(h):
+    h = h.lstrip('#'); c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return tuple((x / 12.92) if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
+COLORES = {
+    'celeste': {'ropa': '#ECE9E1', 'piel': '#5E3B26', 'pelo': '#1E1610', 'tinta': '#3B3026', 'banda': '#ECE9E1', 'panuelo': '#2F4A6B'},
+    'ramon': {'ropa': '#5E8A2E', 'piel': '#9C6B48', 'pelo': '#1E1610', 'tinta': '#121C06', 'banda': '#5E8A2E', 'panuelo': '#7A1F1F'},
+    'hugo': {'ropa': '#A4462F', 'piel': '#C99B76', 'pelo': '#BDB6AA', 'tinta': '#250C05', 'banda': '#B9A27A', 'poncho': '#6E2A2A', 'guarda': '#EDE6D6'},
+    'nelida': {'ropa': '#3E5C7A', 'piel': '#E8C4A0', 'pelo': '#8A6A45', 'tinta': '#0C1622', 'banda': '#3E5C7A', 'poncho': '#4A3A2A', 'guarda': '#EDE6D6'},
+}
+raiz = bpy.data.objects.new('raiz', None); bpy.context.collection.objects.link(raiz); raiz.rotation_euler = (math.pi / 2, 0, 0)
+for i, (nombre, (cuer, cabeza)) in enumerate(vistas.items()):
+    ancla = bpy.data.objects.new('ancla', None); bpy.context.collection.objects.link(ancla)
+    ancla.parent = raiz; ancla.location = ((i - 1.5) * 95, 0, 0)
+    for o in cuer: o.parent = ancla
+    for o in cabeza: o.parent = ancla; o.location = (0, 86, 0)
+    for o in cuer + cabeza:
+        m = bpy.data.materials.new(nombre + o['material']); m.use_nodes = True
+        m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*hex2(COLORES[nombre].get(o['material'], '#888888')), 1)
+        m.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.8
+        o.data.materials.clear(); o.data.materials.append(m)
+cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.collection.objects.link(cam)
+cam.location = (0, -640, 68); cam.rotation_euler = (math.radians(90), 0, 0); cam.data.lens = 50
+bpy.context.scene.camera = cam
+sol = bpy.data.objects.new('sol', bpy.data.lights.new('sol', 'SUN')); bpy.context.collection.objects.link(sol)
+sol.rotation_euler = (math.radians(50), math.radians(-25), math.radians(-30)); sol.data.energy = 3.2
+mundo = bpy.data.worlds.new('mundo'); bpy.context.scene.world = mundo; mundo.use_nodes = True
+mundo.node_tree.nodes['Background'].inputs['Color'].default_value = (*hex2('#3E3226'), 1); mundo.node_tree.nodes['Background'].inputs['Strength'].default_value = 1.4
+s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.device = 'CPU'; s.cycles.samples = 24
+s.render.resolution_x, s.render.resolution_y = 1600, 700
+s.render.filepath = OUT + '/personas_vista.png'
+bpy.ops.render.render(write_still=True)
+# de cerca, las caras de tres cuartos
+cam.location = (-60, -330, 110); cam.rotation_euler = (math.radians(88), 0, math.radians(-8)); cam.data.lens = 70
+s.render.filepath = OUT + '/personas_caras.png'
+bpy.ops.render.render(write_still=True)
