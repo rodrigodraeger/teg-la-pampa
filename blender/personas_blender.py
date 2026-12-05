@@ -209,39 +209,101 @@ def gorro():
     return [g, puno, pompon]
 
 # ---------- el cuerpo, de la cadera al cuello ----------
-def cuerpo(e):
-    mujer = e['mujer']; k = 0.9 if mujer else 1.0
-    # el corte del torso es una caja redondeada que se vuelve más cuadrada en los hombros, que bajan en pendiente hasta el cuello
-    filas = [(0, 29 * k, 19), (14, 29.5 * k, 19.5), (28, 31.5 * k, 20.5), (40, 34 * k, 21.5), (50, 36 * k, 21.5), (60, 37.5 * k, 20.5),
-             (65, 37 * k, 19.5), (69.5, 33 * k, 17), (73, 25, 13.5), (76, 15, 10.5), (78, 9.5, 8.5)]
-    torso = torno('torso', filas, 'ropa', 72)
-    def caja(q):
+# el torso es una grilla: abajo, cortes que pasan de la cintura al pecho; arriba, cada punto sube por su propia curva
+# (el costado redondea el hombro y baja al cuello, el frente sube a la clavícula). sobra es lo que se suma afuera (el poncho)
+def tronco(nombre, mujer, material, sobra=0.0, colgar=False, seg=72):
+    k = 0.88 if mujer else 1.0
+    # y, ancho, frente, espalda
+    cortes = [(0, 27 * k, 17, 16), (12, 27.5 * k, 17.5, 16.2), (24, 28 * k, 18, 16.5), (34, 29.5 * k, 19, 17), (44, 32 * k, 20.5, 17.8),
+              (52, 33.5 * k, 21, 18.2), (58, 34.5 * k, 20, 18), (62, 35 * k, 19, 17.6)]
+    if colgar:
+        cortes = [(y, max(r, 35 * k) + 3.5 * lisa(60, 30, y), max(f, 21) + 3 * lisa(60, 30, y), max(t, 18.2) + 2.5 * lisa(60, 30, y)) for y, r, f, t in cortes if y >= 30]
+    if colgar:
+        costado = [(1, 62), (0.9, 65.5), (0.76, 68.8), (0.58, 72), (0.42, 75), (0.27, 78)]
+        frente = [(1, 62), (0.95, 65), (0.85, 68.5), (0.7, 71.5), (0.55, 74.8), (0.44, 78)]
+    else:
+        costado = [(1, 62), (0.97, 64), (0.88, 66.4), (0.72, 69), (0.5, 72.6), (0.27, 77)]
+        frente = [(1, 62), (0.97, 64.5), (0.9, 67.5), (0.78, 70.5), (0.62, 74), (0.44, 77.5)]
+    def borde(a, y, r, f, t):
+        sa, ca = math.sin(a), math.cos(a)
+        return r * math.copysign(abs(sa) ** 0.8, sa), (f if ca > 0 else t) * math.copysign(abs(ca) ** 0.8, ca)
+    bm = bmesh.new(); filas = []
+    for y, r, f, t in cortes:
+        fila = []
+        for i in range(seg):
+            x, z = borde(2 * math.pi * i / seg, y, r, f, t)
+            fila.append(bm.verts.new((x, y, z)))
+        filas.append(fila)
+    ultimo = cortes[-1]
+    for j in range(1, len(costado)):
+        fila = []
+        for i in range(seg):
+            a = 2 * math.pi * i / seg; w = abs(math.sin(a)) ** 1.5
+            fr = costado[j][0] * w + frente[j][0] * (1 - w); y = costado[j][1] * w + frente[j][1] * (1 - w)
+            x, z = borde(a, *ultimo)
+            fila.append(bm.verts.new((x * fr, y, z * fr)))
+        filas.append(fila)
+    for p, q in zip(filas, filas[1:]):
+        for i in range(seg): bm.faces.new((p[i], p[(i + 1) % seg], q[(i + 1) % seg], q[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = malla(nombre, bm, material)
+    def forma(q):
         x, y, z = q
-        cuadra = 0.12 * lisa(40, 64, y) * lisa(74, 68, y)
-        a = math.atan2(x, z); f = 1 + cuadra * (abs(math.sin(2 * a)))
-        x *= f; z *= 1 + cuadra * 0.4 * abs(math.sin(2 * a))
-        if mujer and z > 0: z += 1.6 * campana(q, (8, 50, 20), (6, 5, 6)) + 1.6 * campana(q, (-8, 50, 20), (6, 5, 6))
-        if z > 0: z += 0.35 * math.sin(y * 0.9 + x * 0.12) * lisa(30, 6, y)
-        for s in (-1, 1): x += s * 1.6 * campana(Vector((x, y, z)), (s * 36 * k, 62, 0), (6, 6, 10))
-        return Vector((x, y, z))
-    mover(torso, caja)
-    ruido(torso, 0.35, 0.18, 2)
-    cuello = torno('cuello', [(70, 7.2 if mujer else 7.8, 7.2 if mujer else 7.8), (82, 6.6 if mujer else 7.4, 6.6 if mujer else 7.4), (92, 6.8, 6.8)], 'piel', 32)
+        if not colgar:
+            if z > 0 and mujer: z += 2.2 * (campana(q, (8.5, 50, 20), (6, 5, 6)) + campana(q, (-8.5, 50, 20), (6, 5, 6)))
+            if z > 0 and not mujer: z += 0.9 * (campana(q, (9, 54, 20), (8, 4, 6)) + campana(q, (-9, 54, 20), (8, 4, 6)))
+            if z < 0: z -= 1.2 * (campana(q, (12, 56, -18), (7, 7, 6)) + campana(q, (-12, 56, -18), (7, 7, 6)))
+        if colgar: y -= 6 * (z / max(1e-3, math.hypot(x, z))) ** 2 * lisa(48, 30, y)
+        d = Vector((x, 0, z)); d = d.normalized() if d.length > 1e-3 else d
+        return Vector((x, y, z)) + d * sobra
+    mover(ob, forma)
+    m = ob.modifiers.new('suave', 'SUBSURF'); m.levels = 1
+    return ob
+
+def cuerpo(e):
+    mujer = e['mujer']
+    torso = tronco('torso', mujer, 'ropa')
+    # la camisa: arrugas que bajan de las axilas y se juntan en la cintura
+    def arrugas(q):
+        a = math.atan2(q.x, q.z)
+        tira = 0.45 * math.sin(a * 7 + q.y * 0.08) * lisa(48, 26, q.y) + 0.3 * math.sin(q.y * 0.7 + a * 3) * campana(q, (0, 30, 0), (40, 8, 40))
+        return q + Vector((q.x, 0, q.z)).normalized() * tira
+    mover(torso, arrugas)
+    cuello = torno('cuello', [(68, 7.2 if mujer else 7.8, 7.2 if mujer else 7.8), (82, 6.6 if mujer else 7.4, 6.6 if mujer else 7.4), (92, 6.8, 6.8)], 'piel', 32)
     partes = [torso, cuello]
     if e['cuello'] == 'poncho':
-        caida = [(38, 44.8, 28), (48, 44.6, 27.8), (58, 44, 27.5), (68, 40.8, 25.5), (74.8, 28, 17.5), (78, 12, 8)]
-        manta = torno('poncho', caida, 'poncho', 96, tapa_abajo=False, tapa_arriba=False)
-        mover(manta, lambda q: q + Vector((q.x, 0, q.z)).normalized() * 1.3 * math.sin(9 * math.atan2(q.x, q.z) + 0.4) * lisa(66, 40, q.y))
+        manta = tronco('poncho', mujer, 'poncho', sobra=2.2, colgar=True, seg=96)
+        mover(manta, lambda q: q + Vector((q.x, 0, q.z)).normalized() * 1.2 * math.sin(7 * math.atan2(q.x, q.z) + 0.5) * lisa(60, 34, q.y))
         espesor(manta, 0.9)
-        franja = torno('guarda', [(38.6, 45.2, 28.3), (44.4, 45.1, 28.2)], 'guarda', 96, tapa_abajo=False, tapa_arriba=False)
-        mover(franja, lambda q: q + Vector((q.x, 0, q.z)).normalized() * (1.25 + 1.3 * math.sin(9 * math.atan2(q.x, q.z) + 0.4)))
-        flecos = []
-        for i in range(56):
-            a = 2 * math.pi * i / 56; r = 1 + 1.3 * math.sin(9 * a + 0.4) / 45
-            x, z = 44.9 * r * math.sin(a), 28.1 * r * math.cos(a)
-            flecos.append(tubo('fleco', [(x, 38.8, z), (x * 1.01, 34.5, z * 1.01)], [0.45, 0.3], 'poncho', 5))
+        # la guarda va un poco arriba del ruedo y los flecos cuelgan del borde
+        aplicar(manta)
+        bpy.context.view_layer.update()
+        # la altura del ruedo sale de la misma cuenta que lo deformó; el rayo solo dice a qué distancia está la tela
+        ruedo = []
+        for i in range(96):
+            a = 2 * math.pi * i / 96; alto = 34.6 - 5.2 * math.cos(a) ** 2
+            for paso in range(12):
+                ok, p, n, _ = manta.ray_cast(Vector((80 * math.sin(a), alto + 2.5 + paso * 0.5, 80 * math.cos(a))), Vector((-math.sin(a), 0, -math.cos(a))))
+                if ok: break
+            assert ok, 'el rayo no encontró la tela del poncho'
+            ruedo.append(Vector((p.x, alto, p.z)))
+        bm = bmesh.new(); arriba, abajo = [], []
+        for p in ruedo:
+            d = Vector((p.x, 0, p.z)).normalized()
+            abajo.append(bm.verts.new(p + d * 0.3 + Vector((0, 1.2, 0)))); arriba.append(bm.verts.new(p + d * 0.3 + Vector((0, 7.2, 0))))
+        for i in range(96): bm.faces.new((abajo[i], abajo[(i + 1) % 96], arriba[(i + 1) % 96], arriba[i]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        franja = malla('guarda', bm, 'guarda')
+        flecos = [tubo('fleco', [p + Vector((0, 0.4, 0)), p + Vector((0, -3.8, 0)) + Vector((p.x, 0, p.z)).normalized() * 0.4], [0.45, 0.28], 'poncho', 5) for p in ruedo[::2]]
         partes += [manta, franja] + flecos
     else:
+        # cuello de camisa, tapa con botones y un bolsillo del lado contrario al escudo
+        solapas = [tubo('solapa', [(s * 3, 75.5, 9.8), (s * 6.5, 71, 15.5), (s * 8, 68.5, 17.5)], [2.2, 2.6, 0.6], 'ropa', 8) for s in (-1, 1)]
+        tapa = tubo('tapa', [(0, 26, 17.4), (0, 40, 19.6), (0, 52, 20.6), (0, 64, 18.6), (0, 69, 16.2)], 1.6, 'ropa', 8)
+        mover(tapa, lambda q: Vector((q.x * 1.5, q.y, q.z)))
+        botones = [esfera('boton', (0, y, z + 1.2), (0.9, 0.9, 0.45), 'tinta', 2) for y, z in ((32, 18.6), (42, 20), (52, 20.8), (61, 19.4))]
+        bolsillo = esfera('bolsillo', (-10.5, 53, 20), (5, 5, 1.2), 'ropa', 3)
+        partes += solapas + [tapa, bolsillo] + botones
         rollo = torno('rollo', [(75.5, 9.8, 9.2), (77.2, 11.8, 11), (79.6, 11.8, 11), (81.4, 9.2, 8.6)], 'panuelo', 40, tapa_abajo=False, tapa_arriba=False)
         ruido(rollo, 0.5, 0.35, 5)
         espesor(rollo, 0.8)
