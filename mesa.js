@@ -439,19 +439,23 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     if (estilo.accesorio === 'anillo') parte(new THREE.TorusGeometry(1, 0.2, 8, 18), new THREE.MeshStandardMaterial({ color: '#B89B5E', metalness: 0.8, roughness: 0.25 }), [0, 0, 1.8], [1.62, 1.42, 1.4], dedos[2][0]);
     const k = estilo.escala || 1, A = BRAZO.A * k, L = B * k;
     [sup, inf, mano].forEach(o => o.scale.setScalar(k));
-    let cerrada = 0;
+    let cerrada = 0, plana = 0;
     const arriba = V(0, 1, 0);
     return {
       grupo: g,
       largo: (BRAZO.A + B + 18) * k,
       // el codo se abre hacia codoDir; el brazo no pasa de su largo: si el blanco queda más lejos, la muñeca se queda corta
-      poner(hombro, destino, cerrar, codoDir = V(0, 1, 0), piso = -Infinity) {
+      // apoyada: la mano descansa de plano, con la muñeca baja y los dedos casi estirados
+      poner(hombro, destino, cerrar, afuera = null, piso = -Infinity, apoyada = false) {
+        plana += ((apoyada && !cerrar ? 1 : 0) - plana) * 0.12;
         const plano = destino.clone().sub(hombro).setY(0).normalize();
-        const muneca = destino.clone().addScaledVector(plano, -18 * k).setY(destino.y + 6 * k);
+        const muneca = destino.clone().addScaledVector(plano, -18 * k).setY(destino.y + (6 - 6.5 * plana) * k);
         const ej = muneca.clone().sub(hombro); let d = ej.length(); ej.normalize();
         if (d > (A + L) * 0.995) { d = (A + L) * 0.995; muneca.copy(hombro).addScaledVector(ej, d); }
         const x = (d * d + A * A - L * L) / (2 * d), h = Math.sqrt(Math.max(0, A * A - x * x));
-        // el codo cuelga hacia codoDir; si así quedara metido en la mesa, se levanta lo justo
+        // el codo cuelga hacia abajo y afuera; con el brazo colgando se va atrás, y adelante cuando la mano sube a la cara.
+        // Si así quedara metido en la mesa, se levanta lo justo
+        const codoDir = afuera ? afuera.clone().multiplyScalar(0.55).add(V(0, -1, 0)).addScaledVector(plano, 0.5 * Math.max(0, ej.y) - 0.8 * Math.max(0, -ej.y)) : V(0, 1, 0);
         let lado, pc;
         for (let sube = 0; sube <= 3; sube += 0.5) {
           const c = codoDir.clone(); c.y += sube;
@@ -459,7 +463,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
           pc = hombro.clone().addScaledVector(ej, x).addScaledVector(lado, h);
           if (pc.y >= piso) break;
         }
-        mano.position.copy(muneca); mano.lookAt(muneca.clone().add(plano)); mano.rotateX(0.22);
+        mano.position.copy(muneca); mano.lookAt(muneca.clone().add(plano)); mano.rotateX(0.22 - 0.12 * plana);
         // arriba, la tela de adentro del codo mira al otro lado del codo; abajo, el dorso sigue al de la mano
         const zs = pc.clone().sub(hombro).normalize(), xs = lado.clone().addScaledVector(zs, -lado.dot(zs)).normalize().multiplyScalar(s);
         sup.position.copy(hombro); eje(sup, zs, xs, zs.clone().cross(xs));
@@ -468,7 +472,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         const yi = my.addScaledVector(mz, -Math.max(0, zi.dot(arriba))); yi.addScaledVector(zi, -yi.dot(zi)).normalize();
         inf.position.copy(pc); eje(inf, zi, yi.clone().cross(zi), yi);
         cerrada += ((cerrar ? 1 : 0) - cerrada) * 0.25;
-        juntas.forEach(j => { j.piv.rotation.x = j.reposo + cerrada * j.cierre; });
+        juntas.forEach(j => { j.piv.rotation.x = j.reposo * (1 - 0.65 * plana) + cerrada * j.cierre; });
       },
     };
   }
@@ -638,7 +642,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         const giro = Math.max(-0.7, Math.min(0.7, Math.atan2(t.x, t.z)));
         const lejos = estira ? Math.max(0, Math.min(1, (Math.hypot(t.x, t.z) - 40) / 70)) : 0;
         const s = 1 - Math.exp(-dt * 5);
-        cadera.rotation.x += (0.7 * lejos - cadera.rotation.x) * s;
+        cadera.rotation.x += (0.9 * lejos - cadera.rotation.x) * s;
         cadera.position.y += (14 * lejos - cadera.position.y) * s;
         cadera.rotation.y += (giro * 0.45 - cadera.rotation.y) * s;
         cabeza.rotation.y += (giro * 0.55 - cabeza.rotation.y) * s;
@@ -674,10 +678,10 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   // cada asiento es un costado de la mesa: la persona se corre por ese costado hacia donde juega y vuelve a su lugar
   const ASIENTOS = {
     sur: { casa: V(0, Y, borde.z1 + 30 * ESCALA), frente: V(0, 0, -1), eje: V(1, 0, 0), rango: [borde.x0 + 40, borde.x1 + 160] },
-    oeste: { casa: V(borde.x0 - 45 * ESCALA, Y, centroZ + 60), frente: V(1, 0, 0), eje: V(0, 0, 1), rango: [borde.z0 + 40, borde.z1 - 60] },
-    este: { casa: V(borde.x1 + 45 * ESCALA, Y, centroZ - 40), frente: V(-1, 0, 0), eje: V(0, 0, 1), rango: [borde.z0 + 40, 60] },
+    oeste: { casa: V(borde.x0 - 38 * ESCALA, Y, centroZ + 60), frente: V(1, 0, 0), eje: V(0, 0, 1), rango: [borde.z0 + 40, borde.z1 - 60] },
+    este: { casa: V(borde.x1 + 38 * ESCALA, Y, centroZ - 40), frente: V(-1, 0, 0), eje: V(0, 0, 1), rango: [borde.z0 + 40, 60] },
     // el norte no pasa del medio hacia el oeste: ahí caen las cartas de la ronda
-    norte: { casa: V(borde.x0 + ancho * 0.62, Y, borde.z0 - 45 * ESCALA), frente: V(0, 0, 1), eje: V(1, 0, 0), rango: [borde.x0 + ancho * 0.42, borde.x1 - 40] },
+    norte: { casa: V(borde.x0 + ancho * 0.62, Y, borde.z0 - 38 * ESCALA), frente: V(0, 0, 1), eje: V(1, 0, 0), rango: [borde.x0 + ancho * 0.42, borde.x1 - 40] },
   };
   function sumarBrazo(a, estilo, asiento) {
     const e = { ...estilo, escala: ESCALA * (estilo.alto || 1) }, lugar = ASIENTOS[asiento];
@@ -813,11 +817,11 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         B.vara.position.copy(mano); B.vara.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
         B.vara.palo.scale.y = largo; B.vara.palo.position.y = largo / 2; B.vara.tope.position.y = largo;
       }
-      B.der.poner(hombro, mano, B.cerrar || falta > 0, V(-0.55, -0.25, -0.8).applyQuaternion(q), Y + 7 * g.scale.x);
+      B.der.poner(hombro, mano, B.cerrar || falta > 0, V(-1, 0, 0).applyQuaternion(q), Y + 7 * g.scale.x, !activo);
       sombrear(B.sombraDer, mano, true);
       if (B.izq) {
         B.puntaIzq.lerp(izq ? izq.p : P.apoyoIzq.getWorldPosition(V(0, 0, 0)), 1 - Math.exp(-dt * 9));
-        B.izq.poner(P.hombroIzq.getWorldPosition(V(0, 0, 0)), B.puntaIzq, izq ? izq.cerrar : false, V(0.55, -0.25, -0.8).applyQuaternion(q), Y + 7 * g.scale.x);
+        B.izq.poner(P.hombroIzq.getWorldPosition(V(0, 0, 0)), B.puntaIzq, izq ? izq.cerrar : false, V(1, 0, 0).applyQuaternion(q), Y + 7 * g.scale.x, !izq);
         sombrear(B.sombraIzq, B.puntaIzq, true);
         // el mate viaja dentro de la mano mientras lo lleva
         if (P.mate) {
