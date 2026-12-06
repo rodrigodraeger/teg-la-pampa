@@ -420,20 +420,20 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       });
     });
     const parte = (geo, m, pos, esc, padre) => { const b = new THREE.Mesh(geo, m); b.position.set(...pos); b.scale.set(...esc); padre.add(b); return b; };
-    // lo que va en la muñeca se apoya en el antebrazo, justo después del puño
-    const B = BRAZO.B;
+    // lo que va en la muñeca: con la manga baja queda entre el puño y la mano; arremangada, sobre el antebrazo antes de la mano
+    const B = BRAZO.B, arr = estilo.puno === 'arremangada', za = arr ? B - 2.8 : B + 0.6, rx = arr ? 4.45 : 4.75, ry = arr ? 3.1 : 3.25;
     if (estilo.accesorio === 'reloj') {
-      parte(new THREE.TorusGeometry(1, 0.17, 8, 28), new THREE.MeshStandardMaterial({ color: '#3A2618', roughness: 0.8 }), [0, 0, B + 0.6], [4.75, 3.25, 3.8], inf);
-      parte(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.8, roughness: 0.3 }), [0, 3.5, B + 0.6], [2.0, 0.9, 2.0], inf);
-      parte(recto, new THREE.MeshStandardMaterial({ color: '#EFE7D6', roughness: 0.4 }), [0, 3.97, B + 0.6], [1.65, 0.1, 1.65], inf);
+      parte(new THREE.TorusGeometry(1, 0.17, 8, 28), new THREE.MeshStandardMaterial({ color: '#3A2618', roughness: 0.8 }), [0, 0, za], [rx, ry, 3.8], inf);
+      parte(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.8, roughness: 0.3 }), [0, ry + 0.25, za], [2.0, 0.9, 2.0], inf);
+      parte(recto, new THREE.MeshStandardMaterial({ color: '#EFE7D6', roughness: 0.4 }), [0, ry + 0.72, za], [1.65, 0.1, 1.65], inf);
       const aguja = new THREE.MeshStandardMaterial({ color: '#1A140E' });
-      parte(cubo, aguja, [0, 4.07, B + 1.15], [0.18, 0.08, 1.1], inf);
-      parte(cubo, aguja, [s * 0.4, 4.07, B + 0.6], [0.8, 0.08, 0.18], inf);
+      parte(cubo, aguja, [0, ry + 0.82, za + 0.55], [0.18, 0.08, 1.1], inf);
+      parte(cubo, aguja, [s * 0.4, ry + 0.82, za], [0.8, 0.08, 0.18], inf);
     }
     if (estilo.accesorio === 'pulsera') {
-      parte(new THREE.TorusGeometry(1, 0.13, 8, 28), new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 0.9 }), [0, 0, B + 0.2], [4.7, 3.2, 4], inf);
-      parte(new THREE.TorusGeometry(1, 0.11, 8, 28), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }), [0, 0, B + 1.1], [4.6, 3.1, 4], inf);
-      parte(bola, new THREE.MeshStandardMaterial({ color: '#B9B4A8', metalness: 0.8, roughness: 0.35 }), [0, 3.5, B + 0.6], [0.7, 0.7, 0.7], inf);
+      parte(new THREE.TorusGeometry(1, 0.13, 8, 28), new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 0.9 }), [0, 0, za - 0.45], [rx, ry, 4], inf);
+      parte(new THREE.TorusGeometry(1, 0.11, 8, 28), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }), [0, 0, za + 0.45], [rx - 0.05, ry - 0.05, 4], inf);
+      parte(bola, new THREE.MeshStandardMaterial({ color: '#B9B4A8', metalness: 0.8, roughness: 0.35 }), [0, ry + 0.25, za], [0.7, 0.7, 0.7], inf);
     }
     // el anillo va en el anular y se dobla con el dedo
     if (estilo.accesorio === 'anillo') parte(new THREE.TorusGeometry(1, 0.2, 8, 18), new THREE.MeshStandardMaterial({ color: '#B89B5E', metalness: 0.8, roughness: 0.25 }), [0, 0, 1.8], [1.62, 1.42, 1.4], dedos[2][0]);
@@ -618,7 +618,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       pieza(recto, new THREE.MeshStandardMaterial({ color: '#6E2A2A', roughness: 0.6 }), [60, 2.6 + HUNDIDA, 34], [0.9, 20, 0.9], grupo, [Math.PI / 2, 0, 0.9]);
     }
     const marca = (x, y, z, padre = cadera) => { const o = new THREE.Object3D(); o.position.set(x, y, z); padre.add(o); return o; };
-    const ho = e.mujer ? 27 : 30, hombroDer = marca(-ho, 65, 1), hombroIzq = marca(ho, 65, 1);
+    // bajo el poncho el brazo nace más adentro y más abajo, así la manta lo tapa hasta el codo
+    const ho = (e.mujer ? 25 : 28) - (e.cuello === 'poncho' ? 5 : 0), hy = e.cuello === 'poncho' ? 59 : 63;
+    const hombroDer = marca(-ho, hy, 1), hombroIzq = marca(ho, hy, 1);
     const labios = marca(0, 7, 18, cabeza), tope = marca(0, 42, 0, cabeza), pecho = marca(0, 58, 10);
     const apoyoDer = new THREE.Object3D(), apoyoIzq = new THREE.Object3D();
     apoyoDer.position.set(-25, 5 + HUNDIDA, 36); apoyoIzq.position.set(25, 5 + HUNDIDA, 36); grupo.add(apoyoDer, apoyoIzq);
