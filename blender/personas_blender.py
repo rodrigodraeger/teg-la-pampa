@@ -211,22 +211,43 @@ def gorro():
 # ---------- el cuerpo, de la cadera al cuello ----------
 # el torso es una grilla: abajo, cortes que pasan de la cintura al pecho; arriba, cada punto sube por su propia curva
 # (el costado redondea el hombro y baja al cuello, el frente sube a la clavícula). sobra es lo que se suma afuera (el poncho)
+# cortes del torso: y, ancho, frente, espalda. La cintura mide dos tercios de los hombros y el pecho la mitad de hondo que de ancho
+REDONDO = 0.9
+FRENTE = [(1, 62), (0.97, 64.5), (0.9, 67.5), (0.78, 70.5), (0.62, 74), (0.44, 77.5)]
+def cortes_de(mujer):
+    k = 0.88 if mujer else 1.0
+    return [(0, 21 * k, 12.5, 11.5), (12, 21.5 * k, 12.5, 11.5), (24, 22.5 * k, 13, 12), (34, 25 * k, 14, 12.6), (44, 28.5 * k, 15.3, 13.2),
+            (52, 31 * k, 16, 13.8), (58, 32.5 * k, 15.5, 13.6), (62, 33 * k, 15, 13.2)]
+
+def frente_en(y, x, mujer):
+    """z de la camisa en (x, y): los detalles se apoyan en la tela sin repetir sus medidas"""
+    c = cortes_de(mujer)
+    if y <= 62:
+        j = max(k for k in range(len(c) - 1) if c[k][0] <= y)
+        t = (y - c[j][0]) / (c[j + 1][0] - c[j][0])
+        r, f = c[j][1] + (c[j + 1][1] - c[j][1]) * t, c[j][2] + (c[j + 1][2] - c[j][2]) * t
+    else:
+        j = max(k for k in range(len(FRENTE) - 1) if FRENTE[k][1] <= y)
+        t = min(1, (y - FRENTE[j][1]) / (FRENTE[j + 1][1] - FRENTE[j][1]))
+        fr = FRENTE[j][0] + (FRENTE[j + 1][0] - FRENTE[j][0]) * t
+        r, f = c[-1][1] * fr, c[-1][2] * fr
+    sa = min(1.0, abs(x) / r) ** (1 / REDONDO)
+    return f * (1 - sa * sa) ** (REDONDO / 2)
+
 def tronco(nombre, mujer, material, sobra=0.0, colgar=False, seg=72):
     k = 0.88 if mujer else 1.0
-    # y, ancho, frente, espalda
-    cortes = [(0, 27 * k, 17, 16), (12, 27.5 * k, 17.5, 16.2), (24, 28 * k, 18, 16.5), (34, 29.5 * k, 19, 17), (44, 32 * k, 20.5, 17.8),
-              (52, 33.5 * k, 21, 18.2), (58, 34.5 * k, 20, 18), (62, 35 * k, 19, 17.6)]
+    cortes = cortes_de(mujer)
     if colgar:
-        cortes = [(y, max(r, 35 * k) + 3.5 * lisa(60, 30, y), max(f, 21) + 3 * lisa(60, 30, y), max(t, 18.2) + 2.5 * lisa(60, 30, y)) for y, r, f, t in cortes if y >= 30]
+        cortes = [(y, max(r, 30 * k) + 1.5 * lisa(60, 30, y), max(f, 15) + 1.5 * lisa(60, 30, y), max(t, 13) + 1.2 * lisa(60, 30, y)) for y, r, f, t in cortes if y >= 30]
     if colgar:
         costado = [(1, 62), (0.9, 65.5), (0.76, 68.8), (0.58, 72), (0.42, 75), (0.27, 78)]
         frente = [(1, 62), (0.95, 65), (0.85, 68.5), (0.7, 71.5), (0.55, 74.8), (0.44, 78)]
     else:
         costado = [(1, 62), (0.97, 64), (0.88, 66.4), (0.72, 69), (0.5, 72.6), (0.27, 77)]
-        frente = [(1, 62), (0.97, 64.5), (0.9, 67.5), (0.78, 70.5), (0.62, 74), (0.44, 77.5)]
+        frente = FRENTE
     def borde(a, y, r, f, t):
         sa, ca = math.sin(a), math.cos(a)
-        return r * math.copysign(abs(sa) ** 0.8, sa), (f if ca > 0 else t) * math.copysign(abs(ca) ** 0.8, ca)
+        return r * math.copysign(abs(sa) ** REDONDO, sa), (f if ca > 0 else t) * math.copysign(abs(ca) ** REDONDO, ca)
     bm = bmesh.new(); filas = []
     for y, r, f, t in cortes:
         fila = []
@@ -250,9 +271,9 @@ def tronco(nombre, mujer, material, sobra=0.0, colgar=False, seg=72):
     def forma(q):
         x, y, z = q
         if not colgar:
-            if z > 0 and mujer: z += 2.2 * (campana(q, (8.5, 50, 20), (6, 5, 6)) + campana(q, (-8.5, 50, 20), (6, 5, 6)))
-            if z > 0 and not mujer: z += 0.9 * (campana(q, (9, 54, 20), (8, 4, 6)) + campana(q, (-9, 54, 20), (8, 4, 6)))
-            if z < 0: z -= 1.2 * (campana(q, (12, 56, -18), (7, 7, 6)) + campana(q, (-12, 56, -18), (7, 7, 6)))
+            if z > 0 and mujer: z += 2.2 * (campana(q, (8, 50, 15), (6, 5, 6)) + campana(q, (-8, 50, 15), (6, 5, 6)))
+            if z > 0 and not mujer: z += 0.9 * (campana(q, (9, 54, 15), (8, 4, 6)) + campana(q, (-9, 54, 15), (8, 4, 6)))
+            if z < 0: z -= 1.0 * (campana(q, (11, 56, -13), (7, 7, 6)) + campana(q, (-11, 56, -13), (7, 7, 6)))
         if colgar: y -= 6 * (z / max(1e-3, math.hypot(x, z))) ** 2 * lisa(48, 30, y)
         d = Vector((x, 0, z)); d = d.normalized() if d.length > 1e-3 else d
         return Vector((x, y, z)) + d * sobra
@@ -298,17 +319,18 @@ def cuerpo(e):
         partes += [manta, franja] + flecos
     else:
         # cuello de camisa, tapa con botones y un bolsillo del lado contrario al escudo
-        solapas = [tubo('solapa', [(s * 3, 75.5, 9.8), (s * 6.5, 71, 15.5), (s * 8, 68.5, 17.5)], [2.2, 2.6, 0.6], 'ropa', 8) for s in (-1, 1)]
-        tapa = tubo('tapa', [(0, 26, 17.4), (0, 40, 19.6), (0, 52, 20.6), (0, 64, 18.6), (0, 69, 16.2)], 1.6, 'ropa', 8)
+        fz = lambda y, x=0: frente_en(y, x, mujer)
+        solapas = [tubo('solapa', [(s * 3, 75.5, 9.2), (s * 6.5, 71, fz(71, 6.5) + 1.0), (s * 8, 68.5, fz(68.5, 8) + 0.8)], [2.2, 2.6, 0.6], 'ropa', 8) for s in (-1, 1)]
+        tapa = tubo('tapa', [(0, y, fz(y) - 0.5) for y in (26, 40, 52, 64, 69)], 1.6, 'ropa', 8)
         mover(tapa, lambda q: Vector((q.x * 1.5, q.y, q.z)))
-        botones = [esfera('boton', (0, y, z + 1.2), (0.9, 0.9, 0.45), 'tinta', 2) for y, z in ((32, 18.6), (42, 20), (52, 20.8), (61, 19.4))]
-        bolsillo = esfera('bolsillo', (-10.5, 53, 20), (5, 5, 1.2), 'ropa', 3)
+        botones = [esfera('boton', (0, y, fz(y) + 1.0), (0.9, 0.9, 0.45), 'tinta', 2) for y in (32, 42, 52, 61)]
+        bolsillo = esfera('bolsillo', (-10.5, 53, fz(53, 10.5) - 0.3), (4.6, 4.6, 1.2), 'ropa', 3)
         partes += solapas + [tapa, bolsillo] + botones
         rollo = torno('rollo', [(75.5, 9.8, 9.2), (77.2, 11.8, 11), (79.6, 11.8, 11), (81.4, 9.2, 8.6)], 'panuelo', 40, tapa_abajo=False, tapa_arriba=False)
         ruido(rollo, 0.5, 0.35, 5)
         espesor(rollo, 0.8)
         nudo = esfera('nudo', (0, 77.2, 12.2), (3, 2.6, 2.4), 'panuelo', 3)
-        puntas = [tubo('punta', [(s * 1.2, 76.2, 12.6), (s * 3.2, 70.5, 15.4), (s * 4.6, 65.5, 16.4)], [2.4, 1.9, 0.5], 'panuelo', 8) for s in (-1, 1)]
+        puntas = [tubo('punta', [(s * 1.2, 76.2, 12.6), (s * 3.2, 70.5, fz(70.5, 3.2) + 1.6), (s * 4.6, 65.5, fz(65.5, 4.6) + 1.0)], [2.4, 1.9, 0.5], 'panuelo', 8) for s in (-1, 1)]
         partes += [rollo, nudo] + puntas
     return partes
 
@@ -509,8 +531,8 @@ def cuaternion_three(rx, ry, rz):
 def brazo():
     """las piezas sueltas para la vista y el diccionario para mesa.js"""
     piezas = {'sup': manga_sup(), 'inf_piel': antebrazo_piel(), 'inf_liso': antebrazo_manga(), 'inf_guarda': guarda_puno(), 'rollo': arremangada(), 'palma': [palma()]}
-    ajustar(piezas['sup'], A_SUP, A_FIN, 0.9)
-    for c, g in (('inf_piel', 0.95), ('rollo', 0.95), ('inf_liso', 0.9), ('inf_guarda', 0.9)): ajustar(piezas[c], B_INF, B_FIN, g)
+    ajustar(piezas['sup'], A_SUP, A_FIN, 0.8)
+    for c, g in (('inf_piel', 0.88), ('rollo', 0.88), ('inf_liso', 0.82), ('inf_guarda', 0.82)): ajustar(piezas[c], B_INF, B_FIN, g)
     dedos = []
     for k, ((x, y, z), abre, (w, t), largos, reposo, cierre) in enumerate(DEDOS_MANO):
         fal = [falange('dedo%d_%d' % (k, j), w * 0.92 ** j, t * 0.92 ** j, l, j == len(largos) - 1) for j, l in enumerate(largos)]
