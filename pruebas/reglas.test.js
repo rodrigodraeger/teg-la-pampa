@@ -527,6 +527,58 @@ prueba('300 partidas IA contra IA: ninguna se cuelga y todas terminan con un gan
   return `ganó por ${Object.entries(motivos).map(([m, v]) => `${m} ${v}`).join(', ')}; ronda final promedio ${(rondas / 300).toFixed(1)}; ganadas según el lugar en la vuelta: ${lugares.join(', ')}`;
 });
 
+prueba('destruir: alcanza con dejar al blanco en el resto, si la última localidad se la sacaste vos', () => {
+  const [o, t] = D.ady[0];
+  const resto = D.locs.map((_, i) => i).filter(i => i !== o && i !== t);
+  const armar = atacante => {
+    const J = vacia(1200), E = J.E;
+    dar(J, atacante, [o], 6); dar(J, 1, [t], 1);
+    dar(J, 1, resto.slice(0, J.RESTO_DESTRUIR));
+    dar(J, 0, resto.slice(20, 24)); dar(J, 3, resto.slice(30, 34));
+    E.objetivos[0] = { tipo: 'destruir', blanco: 1 };
+    E.actual = atacante; E.carta = 'calma';
+    return J;
+  };
+  const anexarla = J => {
+    const { da, dd } = J.dadosDeAtaque(o, t);
+    return J.anexar(o, t, J.resolverDados(o, t, new Array(da).fill(6), new Array(dd).fill(1)).mueve);
+  };
+
+  let J = armar(0);
+  assert.equal(J.cumplio(0), null, 'al blanco le queda una localidad más que el resto');
+  let r = anexarla(J);
+  assert.equal(J.cuenta(1), J.RESTO_DESTRUIR);
+  assert.equal(r.eliminada, false);
+  assert.equal(r.logro, 'destruir');
+  assert.equal(J.E.terminado, true);
+
+  // la misma localidad se la saca otra Alianza: el blanco queda en el resto, pero la 0 no ganó
+  J = armar(3); r = anexarla(J);
+  assert.equal(J.cuenta(1), J.RESTO_DESTRUIR);
+  assert.equal(r.logro, null);
+  assert.equal(J.cumplio(0), null);
+  assert.equal(J.E.terminado, false);
+  // si el blanco se recupera, haberle sacado la última no alcanza
+  J = armar(0); anexarla(J);
+  dar(J, 1, resto.slice(40, 41));
+  assert.equal(J.cumplio(0), null);
+});
+
+prueba('sismo: se anuncia una ronda antes y esa ronda es la última', () => {
+  for (let semilla = 0; semilla < 100; semilla++) {
+    const J = nueva(1300 + semilla), E = J.E;
+    J.repartir();
+    let r, anuncio = 0;
+    do {
+      r = J.nuevaRonda();
+      if (r.ultima && !anuncio) anuncio = E.ronda;
+      if (!E.terminado) assert.equal(r.ultima, E.ultima);
+    } while (!E.terminado);
+    assert.ok(anuncio >= J.RONDA_SISMO_DESDE - 1, `semilla ${semilla}: anuncio en la ronda ${anuncio}`);
+    assert.equal(E.ronda, anuncio + 1, 'la partida termina al cerrar la ronda anunciada');
+  }
+});
+
 let fallas = 0;
 for (const [nombre, fn] of pruebas) {
   const desde = Date.now();
