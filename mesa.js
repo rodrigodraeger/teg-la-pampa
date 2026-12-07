@@ -424,7 +424,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     });
     const parte = (geo, m, pos, esc, padre) => { const b = new THREE.Mesh(geo, m); b.position.set(...pos); b.scale.set(...esc); padre.add(b); return b; };
     // lo que va en la muñeca: con la manga baja queda entre el puño y la mano; arremangada, sobre el antebrazo antes de la mano
-    const B = BRAZO.B, arr = estilo.puno === 'arremangada', za = arr ? B - 2.8 : B + 0.6, rx = arr ? 4.45 : 4.75, ry = arr ? 3.1 : 3.25;
+    const B = BRAZO.B, arr = estilo.puno === 'arremangada', za = arr ? B - 2.8 : B + 0.6, rx = arr ? 4.12 : 4.33, ry = arr ? 2.87 : 2.96;
     if (estilo.accesorio === 'reloj') {
       parte(new THREE.TorusGeometry(1, 0.17, 8, 28), new THREE.MeshStandardMaterial({ color: '#3A2618', roughness: 0.8 }), [0, 0, za], [rx, ry, 3.8], inf);
       parte(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.8, roughness: 0.3 }), [0, ry + 0.25, za], [2.0, 0.9, 2.0], inf);
@@ -442,7 +442,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     if (estilo.accesorio === 'anillo') parte(new THREE.TorusGeometry(1, 0.2, 8, 18), new THREE.MeshStandardMaterial({ color: '#B89B5E', metalness: 0.8, roughness: 0.25 }), [0, 0, 1.8], [1.62, 1.42, 1.4], dedos[2][0]);
     const k = estilo.escala || 1, A = BRAZO.A * k, L = B * k;
     [sup, inf, mano].forEach(o => o.scale.setScalar(k));
-    let cerrada = 0, plana = 0;
+    let cerrada = 0, plana = 0, ladoAntes = null;
     const arriba = V(0, 1, 0);
     return {
       grupo: g,
@@ -457,15 +457,23 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         if (d > (A + L) * 0.995) { d = (A + L) * 0.995; muneca.copy(hombro).addScaledVector(ej, d); }
         const x = (d * d + A * A - L * L) / (2 * d), h = Math.sqrt(Math.max(0, A * A - x * x));
         // el codo cuelga hacia abajo y afuera; con el brazo colgando se va atrás, y adelante cuando la mano sube a la cara.
-        // Si así quedara metido en la mesa, se levanta lo justo
+        // Si así quedara metido en la mesa, gira alrededor del eje hombro-muñeca lo justo para apoyarse, sin saltos
         const codoDir = afuera ? afuera.clone().multiplyScalar(0.55).add(V(0, -1, 0)).addScaledVector(plano, 0.5 * Math.max(0, ej.y) - 0.8 * Math.max(0, -ej.y)) : V(0, 1, 0);
-        let lado, pc;
-        for (let sube = 0; sube <= 3; sube += 0.5) {
-          const c = codoDir.clone(); c.y += sube;
-          lado = c.addScaledVector(ej, -c.dot(ej)).normalize();
-          pc = hombro.clone().addScaledVector(ej, x).addScaledVector(lado, h);
-          if (pc.y >= piso) break;
+        const medio = hombro.clone().addScaledVector(ej, x);
+        let lado = codoDir.addScaledVector(ej, -codoDir.dot(ej)).normalize();
+        const sube = arriba.clone().addScaledVector(ej, -ej.y), ls = sube.length();
+        if (ls > 1e-3 && h > 1e-3) {
+          sube.divideScalar(ls);
+          const a = lado.dot(sube), pide = Math.min(1, (piso - medio.y) / (h * ls));
+          if (a < pide) {
+            const w = lado.clone().addScaledVector(sube, -a);
+            if (w.lengthSq() < 1e-6) w.crossVectors(ej, sube);
+            lado = sube.multiplyScalar(pide).addScaledVector(w.normalize(), Math.sqrt(1 - pide * pide));
+          }
         }
+        if (ladoAntes) { lado = ladoAntes.lerp(lado, 0.3); lado.addScaledVector(ej, -lado.dot(ej)).normalize(); }
+        ladoAntes = lado.clone();
+        const pc = medio.addScaledVector(lado, h);
         mano.position.copy(muneca); mano.lookAt(muneca.clone().add(plano)); mano.rotateX(0.22 - 0.12 * plana);
         // arriba, la tela de adentro del codo mira al otro lado del codo; abajo, el dorso sigue al de la mano
         const zs = pc.clone().sub(hombro).normalize(), xs = lado.clone().addScaledVector(zs, -lado.dot(zs)).normalize().multiplyScalar(s);
@@ -626,11 +634,12 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     }
     const marca = (x, y, z, padre = cadera) => { const o = new THREE.Object3D(); o.position.set(x, y, z); padre.add(o); return o; };
     // bajo el poncho el brazo nace más adentro y más abajo, así la manta lo tapa hasta el codo
-    const ho = (e.mujer ? 25 : 28) - (e.cuello === 'poncho' ? 5 : 0), hy = e.cuello === 'poncho' ? 59 : 63;
+    const ho = (e.mujer ? 22 : 26) - (e.cuello === 'poncho' ? 4 : 0), hy = e.cuello === 'poncho' ? 59 : 63;
     const hombroDer = marca(-ho, hy, 1), hombroIzq = marca(ho, hy, 1);
     const labios = marca(0, 7, 18, cabeza), tope = marca(0, 42, 0, cabeza), pecho = marca(0, 58, 10);
     const apoyoDer = new THREE.Object3D(), apoyoIzq = new THREE.Object3D();
-    apoyoDer.position.set(-25, 5 + HUNDIDA, 36); apoyoIzq.position.set(25, 5 + HUNDIDA, 36); grupo.add(apoyoDer, apoyoIzq);
+    // las manos descansan adelante y hacia el medio: con el antebrazo apoyado, el codo queda al lado del cuerpo y no abierto
+    apoyoDer.position.set(-8, 5 + HUNDIDA, 35); apoyoIzq.position.set(8, 5 + HUNDIDA, 35); grupo.add(apoyoDer, apoyoIzq);
     const respira = torso.scale.y;
     soldar(cadera, [torso]); soldar(cabeza, [boca, ...cejas.map(x => x.m)]); soldar(grupo);
     cejas.forEach(x => { x.y = x.m.position.y; x.rz = x.m.rotation.z; });
@@ -645,8 +654,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         const giro = Math.max(-0.7, Math.min(0.7, Math.atan2(t.x, t.z)));
         const lejos = estira ? Math.max(0, Math.min(1, (Math.hypot(t.x, t.z) - 40) / 70)) : 0;
         const s = 1 - Math.exp(-dt * 5);
-        cadera.rotation.x += (0.9 * lejos - cadera.rotation.x) * s;
-        cadera.position.y += (14 * lejos - cadera.position.y) * s;
+        cadera.rotation.x += (0.45 * lejos - cadera.rotation.x) * s;
+        cadera.position.y += (5 * lejos - cadera.position.y) * s;
         cadera.rotation.y += (giro * 0.45 - cadera.rotation.y) * s;
         cabeza.rotation.y += (giro * 0.55 - cabeza.rotation.y) * s;
         cabeza.rotation.x += ((this.sorbo ? -0.28 : 0.12 + 0.2 * lejos) - cabeza.rotation.x) * s;
@@ -676,7 +685,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   const brazos = [];
   let brazosVisibles = true;
   // tamaño de una persona real frente a un tablero de metro y medio
-  const ESCALA = 2, HUNDIDA = 24;
+  const ESCALA = 2, HUNDIDA = 18;
   const madera = new THREE.MeshStandardMaterial({ color: '#8A6A45', roughness: 0.7 });
   // cada asiento es un costado de la mesa: la persona se corre por ese costado hacia donde juega y vuelve a su lugar
   const ASIENTOS = {
@@ -701,8 +710,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     B.vara.palo = palo; B.vara.tope = tope;
     escena.add(g, B.der.grupo, B.vara);
     if (asiento !== 'sur') { B.izq = crearBrazo({ ...e, espejo: true, accesorio: 'ninguno' }); B.sombraIzq = nuevaSombra(); escena.add(B.izq.grupo, B.sombraIzq); }
+    [g, B.der.grupo, B.izq && B.izq.grupo].forEach(o => o && o.traverse(m => { if (m.isMesh) m.castShadow = true; }));
     g.updateMatrixWorld(true);
-    B.punta = B.persona.apoyoDer.getWorldPosition(V(0, 0, 0)); B.objetivo = B.punta.clone();
+    B.punta = B.persona.apoyoDer.getWorldPosition(V(0, 0, 0)); B.objetivo = B.punta.clone(); B.vel = V(0, 0, 0);
     B.puntaIzq = B.persona.apoyoIzq.getWorldPosition(V(0, 0, 0));
     B.seguir = (p, cerrar) => { B.objetivo = p.clone(); B.cerrar = cerrar; B.ultimo = performance.now(); };
     brazos.push(B);
@@ -768,6 +778,19 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     return { p: hoja.lerp(apoyo, suave(tramo(t, 3400, 4000))), cerrar: false };
   }
   const brazoDe = a => brazosVisibles ? brazos.find(B => B.a === a) : null;
+  const RIGIDEZ = 8;
+  // tu brazo entra por el borde de abajo de la pantalla, del lado derecho, mires desde donde mires:
+  // el hombro queda justo fuera de cuadro y la mano descansa ahí abajo, sin tapar el mapa
+  function hombroPropio() {
+    const rayo = V(0.32, -1.08, 0.5).unproject(camara).sub(camara.position).normalize();
+    const lejos = rayo.y < -0.05 ? Math.min(900, (Y + 75 - camara.position.y) / rayo.y) : 300;
+    const hombro = camara.position.clone().addScaledVector(rayo, Math.max(60, lejos));
+    const frente = camara.getWorldDirection(V(0, 0, 0)).setY(0);
+    if (frente.lengthSq() < 1e-4) frente.copy(V(0, 1, 0).applyQuaternion(camara.quaternion)).setY(0);
+    frente.normalize();
+    const afuera = V(-frente.z, 0, frente.x);
+    return { hombro, afuera, apoyo: hombro.clone().addScaledVector(frente, 30).addScaledVector(afuera, -15).setY(Y + 5) };
+  }
   function tocar(a, punto) { const B = brazoDe(a); if (B) B.seguir(punto.clone().setY(punto.y + 8), true); }
 
   // ---------- paso por cuadro ----------
@@ -795,9 +818,14 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       // se corre por su costado hacia el blanco (o vuelve a su lugar), a paso de persona
       const quiere = Math.max(rango[0], Math.min(rango[1], (activo ? B.objetivo : casa).dot(eje)));
       const hoy = g.position.dot(eje);
-      g.position.addScaledVector(eje, Math.max(-300 * dt, Math.min(300 * dt, quiere - hoy)));
-      if (!activo) { g.updateMatrixWorld(true); B.objetivo = P.apoyoDer.getWorldPosition(V(0, 0, 0)); B.cerrar = false; }
-      B.punta.lerp(B.objetivo, 1 - Math.exp(-dt * 7));
+      g.position.addScaledVector(eje, Math.max(-300 * dt, Math.min(300 * dt, (quiere - hoy) * (1 - Math.exp(-dt * 4)))));
+      const propio = B.asiento === 'sur' ? hombroPropio() : null;
+      if (!activo) { g.updateMatrixWorld(true); B.objetivo = propio ? propio.apoyo : P.apoyoDer.getWorldPosition(V(0, 0, 0)); B.cerrar = false; }
+      // la mano arranca y frena de a poco, y viaja levantada: cuanto más lejos está del blanco, más alto pasa
+      const meta = B.objetivo.clone(), falta2 = Math.hypot(meta.x - B.punta.x, meta.z - B.punta.z);
+      meta.y += Math.min(45, falta2 * 0.3);
+      B.vel.addScaledVector(meta.sub(B.punta).multiplyScalar(RIGIDEZ * RIGIDEZ).addScaledVector(B.vel, -2 * RIGIDEZ), dt);
+      B.punta.addScaledVector(B.vel, dt);
       // si le toca jugar, larga lo que estaba haciendo y el mate vuelve a su lugar
       if (B.ritual && activo) { B.ritual = null; P.sorbo = false; if (P.mate) P.mate.position.copy(P.mate.reposo); }
       if (!B.ritual && !activo && B.izq && ahora > B.proximo && (P.mate || P.cuaderno)) B.ritual = { tipo: P.mate ? 'mate' : 'cuaderno', t0: ahora };
@@ -809,7 +837,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       }
       P.actualizar(activo ? B.punta : izq ? izq.p : V(0, 0, centroZ), activo, ahora, dt);
       g.updateMatrixWorld(true);
-      const q = g.quaternion, hombro = P.hombroDer.getWorldPosition(V(0, 0, 0));
+      const q = g.quaternion, hombro = propio ? propio.hombro : P.hombroDer.getWorldPosition(V(0, 0, 0));
       let mano = B.punta;
       const falta = mano.distanceTo(hombro) - B.der.largo;
       if (falta > 0) {
@@ -820,7 +848,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         B.vara.position.copy(mano); B.vara.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
         B.vara.palo.scale.y = largo; B.vara.palo.position.y = largo / 2; B.vara.tope.position.y = largo;
       }
-      B.der.poner(hombro, mano, B.cerrar || falta > 0, V(-1, 0, 0).applyQuaternion(q), Y + 7 * g.scale.x, !activo);
+      B.der.poner(hombro, mano, B.cerrar || falta > 0, propio ? propio.afuera : V(-1, 0, 0).applyQuaternion(q), Y + 7 * g.scale.x, !activo);
       sombrear(B.sombraDer, mano, true);
       if (B.izq) {
         B.puntaIzq.lerp(izq ? izq.p : P.apoyoIzq.getWorldPosition(V(0, 0, 0)), 1 - Math.exp(-dt * 9));

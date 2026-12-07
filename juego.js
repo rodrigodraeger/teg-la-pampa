@@ -332,8 +332,15 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   controles.maxDistance = 1100;
   escena.add(new THREE.HemisphereLight('#F3EAD8', '#3E3226', 1.1));
   const sol = new THREE.DirectionalLight('#FFF3DD', 2.2);
-  sol.position.set(-260, 240, -320);
+  sol.position.set(-170, 430, -210);
   escena.add(sol);
+  // sombras de verdad en pantallas grandes: personas, brazos y fichas se apoyan en la mesa. El sol va alto
+  // para que nadie le tape el mapa a nadie
+  if (innerWidth > 820) {
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); sol.shadow.normalBias = 1.2; sol.shadow.radius = 4;
+    Object.assign(sol.shadow.camera, { left: -520, right: 520, top: 520, bottom: -520, near: 50, far: 1300 });
+  }
 
   const lonAx = lon => (lon - T.lon0) * T.mx / 1000;
   const latAz = lat => -(lat - T.lat0) * 110.574;
@@ -441,7 +448,12 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     for (let i = 0; i < NL; i++) {
       const d = E.dueno[i];
       if (d < 0) { tx.globalAlpha = 0.18; tx.fillStyle = '#9A8F80'; tx.fill(caminos[i]); continue; }
-      tx.globalAlpha = 0.62; tx.fillStyle = tramas[d]; tx.fill(caminos[i]);
+      // como en los mapas políticos impresos: una franja de la trama bien marcada contra la frontera
+      // y adentro un lavado suave, para que el relieve se siga viendo
+      tx.save(); tx.clip(caminos[i]);
+      tx.globalAlpha = 0.5; tx.fillStyle = tramas[d]; tx.fill(caminos[i]);
+      tx.globalAlpha = 0.9; tx.strokeStyle = tramas[d]; tx.lineWidth = 30; tx.stroke(caminos[i]);
+      tx.restore();
     }
     tx.globalAlpha = 0.9; tx.strokeStyle = '#1A140E'; tx.lineWidth = 1.5;
     caminos.forEach(p => tx.stroke(p));
@@ -458,6 +470,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   }
 
   const terreno = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: textura, roughness: 1, metalness: 0 }));
+  terreno.receiveShadow = true;
   escena.add(terreno);
   const ancho = T.x[nx - 1] - T.x[0], largo = T.z[ny - 1] - T.z[0];
   const losa = new THREE.Mesh(new THREE.BoxGeometry(ancho, 4, largo), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }));
@@ -466,7 +479,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const vetas = new THREE.TextureLoader().load(window.MADERA);
   vetas.wrapS = vetas.wrapT = THREE.RepeatWrapping; vetas.repeat.set(5, 5); vetas.colorSpace = THREE.SRGBColorSpace;
   const tabla = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ map: vetas, color: '#5A4634', roughness: 0.85 }));
-  tabla.rotation.x = -Math.PI / 2; tabla.position.y = -4.05;
+  tabla.rotation.x = -Math.PI / 2; tabla.position.y = -4.05; tabla.receiveShadow = true;
   escena.add(tabla);
 
   // fichas
@@ -494,12 +507,18 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   function numero(d, n) {
     const clave = d + ':' + n;
     if (!cacheNumeros.has(clave)) {
-      const c = document.createElement('canvas'); c.width = 128; c.height = 96;
+      // un mojón de ruta: cabeza redonda con la trama de la Alianza y el número abajo
+      const c = document.createElement('canvas'); c.width = 112; c.height = 136;
       const g = c.getContext('2d');
-      g.fillStyle = d < 0 ? AUTONOMA.color : ALIANZAS[d].color; g.beginPath(); g.roundRect(0, 0, 128, 96, 10); g.fill();
-      g.fillStyle = '#1A140E'; g.beginPath(); g.roundRect(9, 9, 110, 78, 6); g.fill();
-      g.fillStyle = '#F2ECDF'; g.font = '700 60px "Vollkorn SC"'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(String(n), 64, 52);
+      const mojon = new Path2D(); mojon.moveTo(4, 132); mojon.lineTo(4, 56); mojon.arc(56, 56, 52, Math.PI, 0); mojon.lineTo(108, 132); mojon.closePath();
+      g.fillStyle = '#1A140E'; g.fill(mojon);
+      g.save(); g.clip(mojon);
+      g.fillStyle = d < 0 ? AUTONOMA.color : g.createPattern(trama(d), 'repeat'); g.fillRect(0, 0, 112, 50);
+      g.fillStyle = '#1A140E'; g.fillRect(0, 50, 112, 5);
+      g.restore();
+      g.strokeStyle = '#F2ECDF'; g.lineWidth = 5; g.stroke(mojon);
+      g.fillStyle = '#F2ECDF'; g.font = '700 64px "Vollkorn SC"'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(n), 56, 96);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
       cacheNumeros.set(clave, new THREE.SpriteMaterial({ map: t, depthTest: false }));
     }
@@ -508,7 +527,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const fichas = L.map(l => {
     const x = lonAx(l.p[0]), z = latAz(l.p[1]);
     const g = new THREE.Group(); g.position.set(x, alturaEn(x, z), z); g.scale.setScalar(1.5);
-    const cartel = new THREE.Sprite(numero(-1, 0)); cartel.scale.set(8, 6, 1); cartel.position.y = 14; cartel.renderOrder = 2;
+    const cartel = new THREE.Sprite(numero(-1, 0)); cartel.scale.set(6.2, 7.5, 1); cartel.position.y = 15; cartel.renderOrder = 2;
     g.add(cartel); escena.add(g);
     return { g, cartel, forma: null, clave: null, x0: x };
   });
@@ -711,13 +730,14 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const rol = opt('rol');
     fichas.forEach((f, i) => {
       f.cartel.material = numero(E.dueno[i], E.tropas[i]);
-      f.cartel.position.y = rol ? 19 : 14;
+      f.cartel.position.y = rol ? 20 : 15;
       if (congeladas.get(i) > 0) return;
       const n = Math.min(2, Math.max(1, E.tropas[i]));
       const clave = rol ? `r${E.dueno[i]}:${n}` : `f${E.dueno[i]}`;
       if (f.clave !== clave) {
         if (f.forma) f.g.remove(f.forma);
         f.forma = rol ? tropa(E.dueno[i], n, i) : formaFicha(E.dueno[i]);
+        f.forma.traverse(m => { if (m.isMesh) m.castShadow = true; });
         f.g.add(f.forma); f.clave = clave;
       }
       f.forma.position.y = E.sel === i ? 2.5 : 0;
