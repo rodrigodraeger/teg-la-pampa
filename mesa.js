@@ -357,6 +357,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   // el brazo viene de Blender (personas.js): manga, antebrazo, palma y cada falange en su propio marco. El izquierdo
   // es el derecho espejado: x al revés y los triángulos dados vuelta, así la luz y las caras siguen bien
   const BRAZO = window.PERSONAS3D.brazo;
+  // el brazo nunca se traba derecho: estirado del todo conserva el codo algo doblado
+  const ESTIRA = 0.93;
   function geoBrazo({ p, n, i }, espejo, banda) {
     const pos = Array.from(p), nor = Array.from(n), idx = Array.from(i);
     if (espejo) {
@@ -446,7 +448,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     const arriba = V(0, 1, 0);
     return {
       grupo: g,
-      largo: (BRAZO.A + B + 18) * k,
+      largo: ((BRAZO.A + B) * ESTIRA + 18) * k,
       // el codo se abre hacia codoDir; el brazo no pasa de su largo: si el blanco queda más lejos, la muñeca se queda corta
       // apoyada: la mano descansa de plano, con la muñeca baja y los dedos casi estirados
       poner(hombro, destino, cerrar, afuera = null, piso = -Infinity, apoyada = false) {
@@ -454,7 +456,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         const plano = destino.clone().sub(hombro).setY(0).normalize();
         const muneca = destino.clone().addScaledVector(plano, -18 * k).setY(destino.y + (6 - 6.5 * plana) * k);
         const ej = muneca.clone().sub(hombro); let d = ej.length(); ej.normalize();
-        if (d > (A + L) * 0.995) { d = (A + L) * 0.995; muneca.copy(hombro).addScaledVector(ej, d); }
+        if (d > (A + L) * ESTIRA) { d = (A + L) * ESTIRA; muneca.copy(hombro).addScaledVector(ej, d); }
         const x = (d * d + A * A - L * L) / (2 * d), h = Math.sqrt(Math.max(0, A * A - x * x));
         // el codo cuelga hacia abajo y afuera; con el brazo colgando se va atrás, y adelante cuando la mano sube a la cara.
         // Si así quedara metido en la mesa, gira alrededor del eje hombro-muñeca lo justo para apoyarse, sin saltos
@@ -815,10 +817,11 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       if (!B.der.grupo.visible) { B.sombraDer.visible = false; if (B.sombraIzq) B.sombraIzq.visible = false; return; }
       const P = B.persona, g = P.grupo, { casa, eje, rango } = B.lugar;
       const activo = ahora - B.ultimo <= 1300;
-      // se corre por su costado hacia el blanco (o vuelve a su lugar), a paso de persona
-      const quiere = Math.max(rango[0], Math.min(rango[1], (activo ? B.objetivo : casa).dot(eje)));
+      // sentada, apenas se acomoda en la silla hacia el blanco: lo que no alcanza lo resuelve inclinándose o con la vara
+      const sitio = casa.dot(eje);
+      const quiere = Math.max(rango[0], sitio - 45, Math.min(rango[1], sitio + 45, (activo ? B.objetivo : casa).dot(eje)));
       const hoy = g.position.dot(eje);
-      g.position.addScaledVector(eje, Math.max(-300 * dt, Math.min(300 * dt, (quiere - hoy) * (1 - Math.exp(-dt * 4)))));
+      g.position.addScaledVector(eje, Math.max(-110 * dt, Math.min(110 * dt, (quiere - hoy) * (1 - Math.exp(-dt * 2.5)))));
       const propio = B.asiento === 'sur' ? hombroPropio() : null;
       if (!activo) { g.updateMatrixWorld(true); B.objetivo = propio ? propio.apoyo : P.apoyoDer.getWorldPosition(V(0, 0, 0)); B.cerrar = false; }
       // la mano arranca y frena de a poco, y viaja levantada: cuanto más lejos está del blanco, más alto pasa
@@ -841,7 +844,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       let mano = B.punta;
       const falta = mano.distanceTo(hombro) - B.der.largo;
       if (falta > 0) {
-        mano = hombro.clone().lerp(B.punta, B.der.largo / B.punta.distanceTo(hombro));
+        // la vara se sostiene con el codo doblado, cerca del cuerpo, no con el brazo tendido
+        mano = hombro.clone().lerp(B.punta, B.der.largo * (1 - 0.2 * Math.min(1, falta / 40)) / B.punta.distanceTo(hombro));
         mano.y = Math.max(mano.y, B.punta.y + 10);
         const d = B.punta.clone().sub(mano), largo = d.length();
         B.vara.visible = true;
