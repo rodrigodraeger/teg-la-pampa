@@ -91,11 +91,11 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   let mano = null;
 
   // tira nA dados de ataque y nB de defensa; con manual, el ataque se suelta arrastrando el puntero
-  async function tirarDados(nA, nB, { manual, quien, defiende }) {
+  async function tirarDados(nA, nB, { manual, quien, defiende, rotulo }) {
     limpiarDados();
     const guardado = { pos: camara.position.clone(), mira: controles.target.clone() };
     controles.enabled = false;
-    await moverCamara(V(BAN.x - 10, Y + 165, BAN.z + 120), V(BAN.x, Y, BAN.z), 650);
+    await moverCamara(V(BAN.x - 10, Y + 165, BAN.z + 120), V(BAN.x, Y, BAN.z), 450);
     const A = Array.from({ length: nA }, () => nuevoDado(true)), B = Array.from({ length: nB }, () => nuevoDado(false));
     const mios = defiende ? B : A, ajenos = defiende ? A : B;
     const altura = Y + 38;
@@ -107,9 +107,11 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     });
     let soltar;
     const muestras = [];
+    // la bandeja tapa el tablero: el cartel dice qué tirada es
+    aviso.replaceChildren(Object.assign(document.createElement('b'), { textContent: rotulo }));
+    aviso.classList.remove('oculto');
     if (manual) {
-      aviso.textContent = defiende ? 'Te atacan. Arrastrá sobre la bandeja y soltá para defenderte. Barra espaciadora: tiro solo.' : 'Arrastrá sobre la bandeja y soltá para tirar. Barra espaciadora: tiro solo.';
-      aviso.classList.remove('oculto');
+      aviso.append(document.createElement('br'), defiende ? 'Arrastrá sobre la bandeja y soltá para defenderte. Barra espaciadora: tiro solo.' : 'Arrastrá sobre la bandeja y soltá para tirar. Barra espaciadora: tiro solo.');
       await new Promise(r => {
         soltar = r;
         const mov = ev => { const p = sobrePlano(ev, altura); if (p) { mano.copy(p); muestras.push([p.clone(), performance.now()]); if (muestras.length > 6) muestras.shift(); } };
@@ -125,11 +127,10 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         sigue();
       });
       soltar = null;
-      aviso.classList.add('oculto');
     } else {
       sostener(mios, mano); sostener(ajenos, manoB);
       if (brazoDe(quien)) brazoDe(quien).seguir(mano, true);
-      await esperar(350);
+      await esperar(200);
     }
     let vel = V(220, -40, -160);
     if (muestras.length >= 2) {
@@ -157,8 +158,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     }
     const valores = lista => lista.map(d => leer(d).valor).sort((x, y) => y - x);
     const res = { A: valores(A), B: valores(B) };
-    await esperar(900);
-    await moverCamara(guardado.pos, guardado.mira, 550);
+    await esperar(500);
+    aviso.classList.add('oculto');
+    await moverCamara(guardado.pos, guardado.mira, 400);
     controles.enabled = true;
     return res;
   }

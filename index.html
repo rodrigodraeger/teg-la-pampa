@@ -74,7 +74,7 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 #hud .bloque small { color: var(--texto-suave); font-size: 13px; }
 #hud .bloque b { font-size: 17px; }
 #camara { display: flex; gap: 4px; margin-left: auto; }
-#camara button, #b-menu { padding: 4px 8px; font-size: 14px; }
+#camara button, #b-menu, #b-mesa { padding: 4px 8px; font-size: 14px; }
 /* las Alianzas van en su propia fila, de punta a punta */
 #marcador { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; order: 9; flex-basis: 100%; }
 .ficha-hud {
@@ -197,6 +197,12 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 .campos { display: grid; gap: 8px; }
 .campos label { display: grid; gap: 2px; color: var(--texto-suave); }
 
+/* de a cuántos ejércitos se pone o se pasa con cada toque */
+.de-a { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 14px; color: var(--texto-suave); }
+.de-a button { padding: 3px 9px; font-size: 14px; }
+.de-a button[aria-pressed="true"] { border-color: var(--yerba); text-decoration: underline; text-underline-offset: 3px; }
+.solo-tel { display: none; }
+
 /* en el teléfono el tablero manda: todo lo demás se achica y se corre a los bordes */
 /* ventanas bajas (media pantalla, notebook chica): la mesa de cartas se achica para que se vea el tablero y quienes juegan */
 @media (max-height: 700px) and (min-width: 821px) {
@@ -215,20 +221,24 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
   #hud { gap: 4px 6px; padding: 4px 8px; }
   #hud .bloque b { font-size: 15px; }
   #camara { margin-left: 0; }
-  #camara button, #b-menu { padding: 3px 6px; font-size: 13px; }
-  #marcador { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #camara button, #b-menu, #b-mesa { padding: 6px 8px; font-size: 13px; }
+  .solo-tel { display: inline; }
+  button.solo-tel { display: inline-block; }
+  /* las Alianzas en una sola fila que se corre con el dedo */
+  #marcador { grid-auto-columns: max-content; overflow-x: auto; }
   .ficha-hud .quien { display: none; }
-  .ficha-hud { grid-template-columns: 22px 1fr; }
-  .ficha-hud img { grid-row: auto; }
-  .ficha-hud span { white-space: normal; line-height: 1.15; }
-  .ficha-hud small { grid-column: 1 / -1; font-size: 12px; }
+  .ficha-hud small { font-size: 12px; }
+  /* la mesa de cartas se abre con el botón Cartas: cerrada, el tablero ocupa la pantalla */
+  #app:not(.mesa-abierta) #abajo { display: none; }
+  .blancos button, .de-a button, #pactos button { padding: 8px 11px; }
   .naipe.ancha b { font-size: 14px; }
-  #lado { left: 8px; right: 8px; width: auto; top: auto; max-height: 26vh; gap: 4px; }
-  #acciones { padding: 8px 10px; }
+  #lado { left: 8px; right: 8px; width: auto; top: auto; max-height: 40vh; gap: 4px; }
+  #acciones { padding: 8px 10px; max-height: 30vh; }
   #acciones h2, #cronica h2 { display: none; }
-  #cronica { max-height: 4.6em; padding: 4px 10px; }
+  #cronica { flex: 0 0 auto; height: 3.3em; padding: 4px 10px; }
   #avisos { top: var(--techo, 102px); bottom: auto !important; left: 8px; right: 8px; width: auto; }
-  #tirada { top: auto; bottom: var(--piso, 196px); left: 8px; right: 8px; min-width: 0; }
+  #tirada { top: auto; bottom: calc(var(--piso, 196px) + var(--lado, 0px) + 6px); left: 8px; right: 8px; min-width: 0; }
+  #aviso-dados { left: 8px; right: 8px; max-width: none; }
   #anuncio, #tutorial { width: calc(100% - 16px); }
   #abajo { overflow-x: auto; gap: 8px; padding: 6px 8px; }
   .naipe { width: 84px; height: 120px; padding: 5px 6px; }
@@ -255,6 +265,7 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
     <div class="bloque"><small id="turno-quien">Turno</small><b id="turno-fase"></b></div>
     <div id="marcador"></div>
     <div id="camara" title="También con el teclado: flechas o WASD para correr, Q y E para girar, + y - para acercar, R para la vista general"><button id="c-acercar">Acercar</button><button id="c-alejar">Alejar</button><button id="c-general">Vista general</button></div>
+    <button id="b-mesa" class="solo-tel">Cartas</button>
     <button id="b-menu">Menú</button>
   </header>
 
@@ -281,26 +292,26 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
       <button class="principal" id="b-seguir">Volver a la partida</button>
       <button id="b-tutorial">Cómo se juega</button>
     </div>
-    <p class="sub" style="margin-bottom:12px">Con el menú abierto la partida queda en pausa. Se guarda sola al empezar cada turno.</p>
+    <p class="sub" style="margin-bottom:12px">Con el menú abierto la partida queda en pausa. Se guarda sola después de cada jugada.</p>
     <div class="columnas">
       <div>
         <h2>La mesa</h2>
         <label><input type="checkbox" id="o-rol" checked> Muñequitos en vez de fichas (Salitral con gorra, Mate con boina, Caldén con sombrero, Ñandú con gorro de lana, autónomas con vincha)</label>
         <label><input type="checkbox" id="o-dados" checked> Tirar los dados en la bandeja</label>
-        <label><input type="checkbox" id="o-defensa" checked> Defenderte con tus dados cuando te atacan</label>
+        <label><input type="checkbox" id="o-defensa"> Defenderte con tus dados cuando te atacan</label>
         <label><input type="checkbox" id="o-brazo" checked> Brazos que mueven las piezas</label>
         <h2 style="margin-top:12px">Ritmo y música</h2>
         <label for="ritmo">Ritmo de la IA</label>
         <select id="ritmo">
-          <option value="500">Pausado</option>
-          <option value="120" selected>Rápido</option>
+          <option value="500" selected>Pausado</option>
+          <option value="120">Rápido</option>
           <option value="0">Sin pausa</option>
         </select>
         <label for="dificultad">Cómo juega la IA</label>
         <select id="dificultad">
-          <option value="facil">Tranquila: ataca solo con buena ventaja</option>
+          <option value="facil">Tranquila: ataca poco y reparte sus refuerzos</option>
           <option value="normal" selected>Pareja: va contra quien está por ganar</option>
-          <option value="dificil">Brava: ataca más y frena antes a quien va primero</option>
+          <option value="dificil">Brava: va derecho a su objetivo y frena antes a quien va primero</option>
         </select>
         <label for="tema">Música</label>
         <select id="tema">

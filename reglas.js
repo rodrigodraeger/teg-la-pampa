@@ -5,9 +5,10 @@ function crearReglas(D, azar) {
   const TODAS = [0, 1, 2, 3];
   const MAZO = ['viento', 'viento', 'viento', 'cenizas', 'cenizas', 'cenizas', 'rutas', 'rutas',
     'calma', 'calma', 'calma', 'calma'];
-  const PARES = [['Oeste', 'Salinas'], ['Centro', 'Este'], ['Trigo', 'Comercial'],
-    ['Ruta 188', 'Caldenal'], ['Centro', 'Caldenal'], ['Salinas', 'Este']];
-  const META = 40, MINIMO_REGIONES = 24, TURNO_CICLON = 30, RONDA_SISMO_DESDE = 16, RONDA_SISMO_MAX = 22;
+  // cuatro pares sin regiones repetidas: en 1.000 partidas simuladas cada par se cumple cerca del 10 % de las veces
+  const PARES = [['Oeste', 'Centro'], ['Salinas', 'Comercial'], ['Caldenal', 'Ruta 188'], ['Este', 'Trigo']];
+  // RESTO_DESTRUIR: con cuántas localidades tiene que quedar el blanco para cumplir el objetivo de destruir
+  const META = 40, MINIMO_REGIONES = 24, RESTO_DESTRUIR = 2, TURNO_CICLON = 30, RONDA_SISMO_DESDE = 16, RONDA_SISMO_MAX = 22;
 
   const vec = L.map(() => []);
   for (const [a, b] of D.ady) { vec[a].push(b); vec[b].push(a); }
@@ -26,7 +27,7 @@ function crearReglas(D, azar) {
     fase: 'refuerzos', porColocar: 0, sel: -1, disp: null, carta: 'calma', mazo: [], objetivos: [],
     eliminadoPor: TODAS.map(() => -1), turnos: 0, aviso: '', terminado: false, iaJugando: false, registro: [], ultimaTirada: null, nombres: TODAS.map(() => ''), golpes: 0, puestos: [], mesa: [],
     mano: TODAS.map(() => []), mazoPais: [], canjes: TODAS.map(() => 0), anexoEnTurno: false, pactos: {}, propuesto: new Set(),
-    sinPacto: {}, primero: 0,
+    sinPacto: {}, primero: 0, ultima: false, reducidoPor: TODAS.map(() => -1),
   };
 
   const cuenta = a => E.dueno.reduce((s, d) => s + (d === a), 0);
@@ -123,7 +124,7 @@ function crearReglas(D, azar) {
   function cumplio(a) {
     if (cuenta(a) >= META) return 'meta';
     const o = E.objetivos[a];
-    if (o.tipo === 'destruir' && E.eliminadoPor[o.blanco] === a) return 'destruir';
+    if (o.tipo === 'destruir' && (E.eliminadoPor[o.blanco] === a || (E.reducidoPor[o.blanco] === a && cuenta(o.blanco) <= RESTO_DESTRUIR))) return 'destruir';
     if (o.tipo === 'regiones' && cuenta(a) >= MINIMO_REGIONES && o.regs.every(r => REG.find(R => R.nombre === r).locs.every(i => E.dueno[i] === a)))
       return 'regiones';
     return null;
@@ -167,6 +168,7 @@ function crearReglas(D, azar) {
     const a = E.actual, previo = E.dueno[t];
     E.dueno[t] = a; E.tropas[t] = mueve; E.tropas[o] -= mueve;
     E.ultimaTirada.conquista = true; E.anexoEnTurno = true;
+    if (previo >= 0) E.reducidoPor[previo] = a;
     const r = { eliminada: false, cambiadas: [] };
     if (previo >= 0 && cuenta(previo) === 0) {
       E.eliminadoPor[previo] = a;
@@ -184,22 +186,24 @@ function crearReglas(D, azar) {
   function mover(o, t, n) { E.tropas[o] -= n; E.tropas[t] += n; E.disp[o] -= n; }
 
   // ---------- rondas y turnos ----------
-  // devuelve { sismo: quien gana } si el sismo cortó la partida, o { mezclado } si salió carta
+  // el sismo se anuncia una ronda antes: esa ronda es la última y al cerrarla gana quien tenga más localidades.
+  // devuelve { sismo: quien gana } si el sismo cortó la partida, o { mezclado, ultima } si salió carta
   function nuevaRonda() {
     E.ronda++;
     E.aviso = '';
-    if (E.ronda >= RONDA_SISMO_DESDE && (E.ronda >= RONDA_SISMO_MAX || azar() < 1 / 6)) {
+    if (E.ultima) {
       const orden = [...TODAS].sort((x, y) => cuenta(y) - cuenta(x) || ejercitos(y) - ejercitos(x));
       E.terminado = true;
       return { sismo: orden[0] };
     }
+    E.ultima = E.ronda >= RONDA_SISMO_DESDE - 1 && (E.ronda >= RONDA_SISMO_MAX - 1 || azar() < 1 / 6);
     let mezclado = false;
     if (E.ronda <= 2) E.carta = 'neblina';
     else {
       if (!E.mazo.length) { E.mazo = mezclar(MAZO); mezclado = true; }
       E.carta = E.mazo.pop();
     }
-    return { mezclado };
+    return { mezclado, ultima: E.ultima };
   }
 
   // quién abre cada ronda se sortea: el primer turno da ventaja y antes era siempre del Salitral
@@ -242,18 +246,19 @@ function crearReglas(D, azar) {
 
   // ---------- IA ----------
   // ventaja: con cuántos ejércitos de más se anima a atacar; anexiones: tope por turno;
-  // lider: desde cuántas localidades va contra quien lleva la delantera (0 = no la mira)
+  // lider: desde cuántas localidades va contra quien lleva la delantera (0 = no la mira);
+  // junta: qué parte de los refuerzos pone en un solo lugar; foco: cuánto pesa su objetivo al elegir
   const NIVELES = {
-    facil: { ventaja: 2, anexiones: 4, lider: 0 },
-    normal: { ventaja: 1, anexiones: 8, lider: META - 4 },
-    dificil: { ventaja: 1, anexiones: 12, lider: META - 8 },
+    facil: { ventaja: 2, anexiones: 3, lider: 0, junta: 0.4, foco: 1 },
+    normal: { ventaja: 1, anexiones: 8, lider: META - 4, junta: 0.65, foco: 1 },
+    dificil: { ventaja: 1, anexiones: 12, lider: META - 8, junta: 0.65, foco: 2 },
   };
 
   function interes(a, t, N) {
     let v = 1;
     const o = E.objetivos[a], R = regionDe(t), d = E.dueno[t];
-    if (o.tipo === 'regiones' && o.regs.includes(L[t].r)) v += 2;
-    if (o.tipo === 'destruir' && d === o.blanco) v += 3;
+    if (o.tipo === 'regiones' && o.regs.includes(L[t].r)) v += 2 * N.foco;
+    if (o.tipo === 'destruir' && d === o.blanco) v += 3 * N.foco;
     if (N.lider && d >= 0 && cuenta(d) >= N.lider && TODAS.every(b => cuenta(b) <= cuenta(d))) v += 3;
     v += 2 * R.locs.filter(i => E.dueno[i] === a).length / R.locs.length;
     return v;
@@ -274,7 +279,7 @@ function crearReglas(D, azar) {
 
   // devuelve dónde puso, en orden: [localidad, cuántos]
   function iaColocar(a, N) {
-    const o = mejorOrigen(a, N), puestos = [[o, Math.ceil(E.porColocar * 0.65)]];
+    const o = mejorOrigen(a, N), puestos = [[o, Math.ceil(E.porColocar * N.junta)]];
     colocar(...puestos[0]);
     while (E.porColocar > 0) {
       let elegido = o, peor = -Infinity;
@@ -291,7 +296,8 @@ function crearReglas(D, azar) {
   // la IA ataca con cualquier ventaja y elige primero lo que la acerca a su objetivo.
   // hechos y anexadas son los ataques y las anexiones que ya lleva en el turno; devuelve [origen, blanco] o null si para.
   function iaElegirAtaque(a, N, hechos, anexadas) {
-    if (hechos >= 120 || anexadas >= N.anexiones) return null;
+    // en la última ronda cuenta cada localidad: no se guarda nada
+    if (hechos >= 120 || (!E.ultima && anexadas >= N.anexiones)) return null;
     let mejor = null, puntaje = -Infinity;
     for (const o of propias(a)) for (const t of vec[o]) {
       if (!puedeAtacar(o, t)) continue;
@@ -321,7 +327,7 @@ function crearReglas(D, azar) {
   }
 
   return {
-    E, TODAS, META, MINIMO_REGIONES, TURNO_CICLON, RONDA_SISMO_DESDE, RONDA_SISMO_MAX, RONDAS_PACTO, ESPERA_PACTO, NIVELES,
+    E, TODAS, META, MINIMO_REGIONES, RESTO_DESTRUIR, TURNO_CICLON, RONDA_SISMO_DESDE, RONDA_SISMO_MAX, RONDAS_PACTO, ESPERA_PACTO, NIVELES,
     vec, REG, regionDe, mezclar, cuenta, ejercitos, propias,
     tarjeta, valorCanje, trio, robar, canjear,
     clavePacto, enPacto, vencerPactos, puedeProponer, proponerPacto,
