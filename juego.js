@@ -27,7 +27,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       forma: 'huevo de ñandú', trama: 'cruces', icono: iconoNandu() },
   ];
   const reglas = window.Reglas.crear(D, Math.random);
-  const { E, TODAS, META, MINIMO_REGIONES, RESTO_DESTRUIR, TURNO_CICLON, RONDA_SISMO_DESDE, RONDAS_PACTO, ESPERA_PACTO, NIVELES,
+  const { E, TODAS, META, MINIMO_REGIONES, RESTO_DESTRUIR, TURNO_CICLON, RONDA_SISMO_DESDE, MARGEN_SISMO, RONDAS_PACTO, ESPERA_PACTO, NIVELES,
     vec, REG, regionDe, mezclar, cuenta, ejercitos, valorCanje, trio, clavePacto, enPacto, puedeProponer,
     repartir, sortearPrimero, puedeAtacar, tirar, dadosDeAtaque, resolverDados, anexar, iaColocar, iaElegirAtaque, iaReagrupar } = reglas;
   const AUTONOMA = { nombre: 'Autónoma', color: '#9A8F80', forma: 'mojón' };
@@ -113,27 +113,27 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   async function atacar(o, t) {
     const a = E.actual, previo = E.dueno[t];
     const { da, dd } = dadosDeAtaque(o, t);
-    let A, B;
+    let paso;
+    // la tirada se aplica y se guarda apenas se leen los dados: recargar la página no la cambia
+    const resolver = (A, B) => { paso = resolverDados(o, t, A, B); E.tirando = null; if (paso) E.pendiente = { o, t, mueve: paso.mueve }; guardar(); };
     mesa.tocar(a, fichas[t].g.position);
     const ataco = a === E.humano && !E.iaJugando, defiendo = a !== E.humano && previo === E.humano && opt('defensa');
     if (opt('dados') && (ataco || defiendo)) {
-      E.lanzando = true; actualizar();
+      E.lanzando = true; E.tirando = { o, t }; guardar(); actualizar();
       $('#tip').style.display = 'none';
       if (defiendo) anunciar('Te atacan', `${ALIANZAS[a].corto} ataca ${L[t].n}`, `Desde ${L[o].n}, con ${da} dados contra tus ${dd}.`);
-      ({ A, B } = await mesa.tirarDados(da, dd, { manual: defiendo || !E.rafaga, quien: E.humano, defiende: defiendo,
-        rotulo: `${L[o].n} (${E.tropas[o]}) ataca a ${L[t].n} (${E.tropas[t]}, ${nombreDe(previo)})` }));
+      await mesa.tirarDados(da, dd, { alLeer: r => resolver(r.A, r.B), manual: defiendo || !E.rafaga, quien: E.humano, defiende: defiendo,
+        rotulo: `${L[o].n} (${E.tropas[o]}) ataca a ${L[t].n} (${E.tropas[t]}, ${nombreDe(previo)})` });
       E.lanzando = false;
     } else {
-      A = tirar(da); B = tirar(dd);
+      resolver(tirar(da), tirar(dd));
       sonar('dados');
     }
-    const paso = resolverDados(o, t, A, B);
     const u = E.ultimaTirada;
     if (!paso && previo >= 0 && u.pa > u.pd) { mesa.gesto(previo, 'contento', 1600); mesa.gesto(a, 'enojado', 1400); }
     if (paso) {
       mesa.gesto(a, 'contento', 2600);
       if (previo >= 0) mesa.gesto(previo, 'enojado', 3000);
-      E.pendiente = { o, t, mueve: paso.mueve }; guardar();
       const mueve = a === E.humano && !E.iaJugando && paso.tope > 1 ? await elegirCuantos(t, paso.tope) : paso.mueve;
       concretar(o, t, mueve, previo);
     }
@@ -182,7 +182,9 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   }
 
   function mover(o, t, n) {
-    reglas.mover(o, t, n); pintar(); guardar();
+    reglas.mover(o, t, n); pintar();
+    if (E.actual === E.humano && !E.iaJugando) E.pases.push([o, t, n]);
+    guardar();
     mesa.tocar(E.actual, fichas[t].g.position);
   }
 
@@ -197,7 +199,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     anotar(`Ronda ${E.ronda}: ${CARTAS[E.carta].nombre}.`);
     sonar(E.carta === 'viento' ? 'viento' : r.mezclado ? 'mezclar' : 'carta');
     if (r.ultima) {
-      E.aviso = 'Tiembla la tierra: es la última ronda. Al cerrarla gana quien tenga más localidades.';
+      E.aviso = r.replica ? `Réplica: nadie llevaba ${MARGEN_SISMO} localidades de ventaja y se juega otra ronda. Al cerrarla gana quien tenga más, si saca esa ventaja o si es la ronda ${reglas.RONDA_SISMO_MAX - 1}.`
+        : `Tiembla la tierra: es la última ronda. Al cerrarla gana quien tenga más localidades, si lleva ${MARGEN_SISMO} de ventaja; si no, hay réplica y se juega otra.`;
       anotar(E.aviso);
     }
     anunciar(`Ronda ${E.ronda}${r.ultima ? ', la última' : ''}`, CARTAS[E.carta].nombre, CARTAS[E.carta].texto + (r.ultima ? ' ' + E.aviso : ''), r.ultima ? 6000 : 2600);
@@ -230,6 +233,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
 
   function pasarFase() {
     const a = E.actual, p = reglas.pasarFase();
+    E.pases = [];
     if (p.robo) {
       const { c, suya } = p.robo;
       anotar(`${ALIANZAS[a].corto} sacó tarjeta: ${c.loc < 0 ? 'comodín' : L[c.loc].n + ' (' + c.simbolo + ')'}${suya ? ', que es suya: suma 2 ejércitos ahí' : ''}.`, a);
@@ -902,7 +906,10 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     if (E.fase === 'refuerzos') {
       if (E.dueno[i] === a && E.porColocar > 0) colocar(i, Math.min(mucho ? 5 : deA, E.porColocar));
     } else if (E.fase === 'ataque') {
-      if (E.dueno[i] === a) { E.sel = E.sel === i || E.tropas[i] < 2 ? -1 : i; toc(); if (E.sel >= 0) enfocar(E.sel); }
+      if (E.dueno[i] === a) {
+        if (E.tropas[i] < 2) avisar(`${L[i].n} tiene 1 ejército: hacen falta 2 para atacar`);
+        E.sel = E.sel === i || E.tropas[i] < 2 ? -1 : i; toc(); if (E.sel >= 0) enfocar(E.sel);
+      }
       else if (E.sel >= 0 && puedeAtacar(E.sel, i)) {
         atacar(E.sel, i).then(() => { if (E.sel >= 0 && E.tropas[E.sel] < 2) E.sel = -1; actualizar(); });
       }
@@ -1060,11 +1067,12 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       acc = E.sel < 0
         ? '<p>Tocá una localidad tuya y después una vecina tuya para pasarle ejércitos.</p>'
         : `<p>Desde <b>${L[E.sel].n}</b> podés mover ${E.disp[E.sel]} a:</p><div class="blancos">${blancos().map(t => `<button data-t="${t}">${L[t].n} (${E.tropas[t]})</button>`).join('') || '<p>ninguna.</p>'}</div>`;
-      acc += filaDeA() + `<div class="botones"><button class="principal" id="b-fase">Terminar el turno</button></div>`;
+      acc += filaDeA() + `<div class="botones"><button class="principal" id="b-fase">Terminar el turno</button><button id="b-volver" ${E.pases.length ? '' : 'disabled'}>Deshacer el último</button></div>`;
     }
     $('#acciones').innerHTML = '<h2>Qué hacer</h2>' + acc;
     const bf = $('#b-fase'); if (bf) bf.onclick = () => { sonar('aceptar'); pasarFase(); };
     const bd = $('#b-deshacer'); if (bd) bd.onclick = () => { const [i, n] = E.puestos.pop(); E.tropas[i] -= n; E.porColocar += n; toc(1); guardar(); actualizar(); };
+    const bv = $('#b-volver'); if (bv) bv.onclick = () => { const [o, t, n] = E.pases.pop(); E.tropas[o] += n; E.tropas[t] -= n; E.disp[o] += n; toc(1); guardar(); actualizar(); };
     const bi = $('#b-ia'); if (bi) bi.onclick = () => { sonar('aceptar'); E.sel = -1; jugarIA(); };
     const bh = $('#b-hasta'); if (bh) bh.onclick = () => atacarHasta(E.ultimaTirada.o, E.ultimaTirada.t);
     document.querySelectorAll('[data-de-a]').forEach(b => { b.onclick = () => { deA = +b.dataset.deA; actualizar(); }; });
@@ -1108,7 +1116,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
 
   // ---------- tutorial: recorre la pantalla marcando cada parte ----------
   const PASOS = [
-    ['#abajo', 'Tu objetivo y la mesa de cartas', `La carta que dice "Lo ves solo vos" es tu objetivo secreto: ganás si lo cumplís o si llegás a ${META} localidades. Desde la ronda ${RONDA_SISMO_DESDE - 1} puede temblar la tierra: esa ronda pasa a ser la última y al cerrarla gana quien tenga más localidades. A la izquierda, la carta de la ronda cambia las reglas; a la derecha están tus tarjetas y los pactos.`],
+    ['#abajo', 'Tu objetivo y la mesa de cartas', `La carta que dice "Lo ves solo vos" es tu objetivo secreto: ganás si lo cumplís o si llegás a ${META} localidades. Desde la ronda ${RONDA_SISMO_DESDE - 1} puede temblar la tierra: esa ronda pasa a ser la última y al cerrarla gana quien tenga más localidades, si lleva ${MARGEN_SISMO} de ventaja; si no, se juega otra. A la izquierda, la carta de la ronda cambia las reglas; a la derecha están tus tarjetas y los pactos.`],
     ['#acciones', 'Refuerzos', 'Al empezar tu turno recibís ejércitos: la mitad de tus localidades, como mínimo 3, más el bono de cada región completa. Tocá tus localidades en el mapa para ubicarlos, de a uno, de a cinco o todos juntos. Este cuadro siempre dice qué hacer, y debajo la crónica cuenta lo que pasa.'],
     ['#acciones', 'Atacar', 'Tocá una localidad tuya con 2 ejércitos o más y después una vecina. Arrastrá y soltá los dados en la bandeja: se comparan de mayor a menor y el empate lo gana quien defiende. Si la dejás sin ejércitos la anexás, elegís cuántos pasan y al terminar sacás una tarjeta.'],
     ['#hud', 'Reagrupar y el resto', 'Después del ataque pasás ejércitos entre localidades tuyas vecinas y terminás el turno. En esta barra está cada Alianza con sus localidades, ejércitos y tarjetas; "juega" marca de quién es el turno. En el menú están las opciones, las regiones con sus bonos y este tutorial otra vez.'],
@@ -1233,7 +1241,9 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       // quedó una anexión sin cerrar: pasan los ejércitos que pasarían sin elegir
       if (E.pendiente) { const { o, t, mueve } = E.pendiente; concretar(o, t, mueve, E.dueno[t]); guardar(); }
       actualizar();
-      if (E.actual !== E.humano && !E.terminado) jugarIA();
+      // quedó una tirada en el aire: ese ataque se tira de nuevo, no se puede cancelar
+      const enCurso = E.tirando; E.tirando = null;
+      (enCurso ? atacar(enCurso.o, enCurso.t) : Promise.resolve()).then(() => { actualizar(); if (E.actual !== E.humano && !E.terminado) jugarIA(); });
     };
   }
   repartir();

@@ -91,7 +91,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   let mano = null;
 
   // tira nA dados de ataque y nB de defensa; con manual, el ataque se suelta arrastrando el puntero
-  async function tirarDados(nA, nB, { manual, quien, defiende, rotulo }) {
+  async function tirarDados(nA, nB, { manual, quien, defiende, rotulo, alLeer }) {
     limpiarDados();
     const guardado = { pos: camara.position.clone(), mira: controles.target.clone() };
     controles.enabled = false;
@@ -158,6 +158,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     }
     const valores = lista => lista.map(d => leer(d).valor).sort((x, y) => y - x);
     const res = { A: valores(A), B: valores(B) };
+    alLeer(res);
     await esperar(500);
     aviso.classList.add('oculto');
     await moverCamara(guardado.pos, guardado.mira, 400);
