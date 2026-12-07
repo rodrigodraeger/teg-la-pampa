@@ -564,18 +564,27 @@ prueba('destruir: alcanza con dejar al blanco en el resto, si la última localid
   assert.equal(J.cumplio(0), null);
 });
 
-prueba('sismo: se anuncia una ronda antes y esa ronda es la última', () => {
+prueba('sismo: se anuncia una ronda antes; sin ventaja clara hay réplica hasta la ronda tope', () => {
   for (let semilla = 0; semilla < 100; semilla++) {
     const J = nueva(1300 + semilla), E = J.E;
     J.repartir();
-    let r, anuncio = 0;
+    // la 2 va primera por el margen justo en las semillas pares y por uno menos en las impares
+    const margen = J.MARGEN_SISMO - semilla % 2;
+    dar(J, 2, D.locs.map((_, k) => k).filter(k => E.dueno[k] !== 2).slice(0, margen));
+    const cuentas = J.TODAS.map(J.cuenta).sort((x, y) => y - x);
+    let r, anuncio = 0, replicas = 0;
     do {
       r = J.nuevaRonda();
       if (r.ultima && !anuncio) anuncio = E.ronda;
-      if (!E.terminado) assert.equal(r.ultima, E.ultima);
+      if (r.replica) replicas++;
     } while (!E.terminado);
     assert.ok(anuncio >= J.RONDA_SISMO_DESDE - 1, `semilla ${semilla}: anuncio en la ronda ${anuncio}`);
-    assert.equal(E.ronda, anuncio + 1, 'la partida termina al cerrar la ronda anunciada');
+    assert.equal(r.sismo, 2);
+    if (cuentas[0] - cuentas[1] >= J.MARGEN_SISMO) assert.equal(E.ronda, anuncio + 1, 'con ventaja clara termina al cerrar la ronda anunciada');
+    else {
+      assert.equal(E.ronda, J.RONDA_SISMO_MAX, 'sin ventaja clara sigue hasta la ronda tope');
+      assert.equal(replicas, J.RONDA_SISMO_MAX - anuncio - 1);
+    }
   }
 });
 
