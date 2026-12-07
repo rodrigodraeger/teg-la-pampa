@@ -527,9 +527,12 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const fichas = L.map(l => {
     const x = lonAx(l.p[0]), z = latAz(l.p[1]);
     const g = new THREE.Group(); g.position.set(x, alturaEn(x, z), z); g.scale.setScalar(1.5);
-    const cartel = new THREE.Sprite(numero(-1, 0)); cartel.scale.set(6.2, 7.5, 1); cartel.position.y = 15; cartel.renderOrder = 2;
+    // donde las localidades están pegadas (el este) el mojón se achica hasta lo que hay de lugar, para que no se pisen
+    const cerca = Math.min(...L.filter(o => o !== l).map(o => Math.hypot(lonAx(o.p[0]) - x, latAz(o.p[1]) - z)));
+    const chico = Math.max(0.55, Math.min(1, cerca / 11));
+    const cartel = new THREE.Sprite(numero(-1, 0)); cartel.scale.set(6.2 * chico, 7.5 * chico, 1); cartel.position.y = 15; cartel.renderOrder = 2;
     g.add(cartel); escena.add(g);
-    return { g, cartel, forma: null, clave: null, x0: x };
+    return { g, cartel, chico, forma: null, clave: null, x0: x };
   });
 
   // modo rol: muñequitos en vez de fichas, uno o dos por localidad (el número dice cuántos ejércitos hay). Lo que llevan en la cabeza dice la Alianza (gorra, boina, sombrero, gorro de lana, vincha);
@@ -720,7 +723,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const late = 1 + 0.14 * Math.sin(ahora / 260);
     marcas.forEach((m, i) => {
       m.aro.visible = salen(i); m.flecha.visible = blanco(i);
-      if (m.aro.visible) m.aro.scale.set(late, 1, late);
+      if (m.aro.visible) m.aro.scale.set(late * fichas[i].chico, 1, late * fichas[i].chico);
       if (m.flecha.visible) { m.flecha.position.y = (opt('rol') ? 22 : 17) + Math.sin(ahora / 200 + i) * 1.6; m.flecha.rotation.y = ahora / 600; }
     });
   }
