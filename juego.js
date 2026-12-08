@@ -327,7 +327,10 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const controles = new OrbitControls(camara, lienzo);
   controles.target.set(0, 0, 15);
   controles.enableDamping = true;
-  controles.maxPolarAngle = 1.3;
+  // la rueda acerca hacia donde está el puntero: así se entra al este, donde las localidades son chicas, sin correr el mapa a mano
+  controles.zoomToCursor = true;
+  // más acostada que esto, las piezas de adelante tapan a las de atrás
+  controles.maxPolarAngle = 1.05;
   controles.minDistance = 60;
   controles.maxDistance = 1100;
   escena.add(new THREE.HemisphereLight('#F3EAD8', '#3E3226', 1.1));
