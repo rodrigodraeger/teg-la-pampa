@@ -503,22 +503,32 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     if (d === 3) { const huevo = pieza(new THREE.SphereGeometry(4, 16, 12), mat, 5.2); huevo.scale.y = 1.3; }
     return g;
   }
+  // la insignia de cada localidad: una silueta propia de cada Alianza (se distingue sin el color) con el número adentro
+  const SILUETAS = {
+    '-1': Array.from({ length: 6 }, (_, k) => [0.62 * Math.cos(k * Math.PI / 3), 0.62 * Math.sin(k * Math.PI / 3)]),
+    0: [[0, -0.95], [1, 0.8], [-1, 0.8]],
+    1: Array.from({ length: 28 }, (_, k) => [0.9 * Math.cos(k * Math.PI / 14), 0.9 * Math.sin(k * Math.PI / 14)]),
+    2: [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]],
+    3: [[0, -1], [1, 0], [0, 1], [-1, 0]],
+  };
+  const NOMBRE_SILUETA = ['triángulo', 'círculo', 'cuadrado', 'rombo'];
+  const siluetaSvg = d => `<svg viewBox="-1.2 -1.2 2.4 2.4" width="13" height="13" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><polygon points="${SILUETAS[d].map(p => p.join(',')).join(' ')}" fill="${d < 0 ? AUTONOMA.color : ALIANZAS[d].color}" stroke="#1A140E" stroke-width="0.16"/></svg>`;
   const cacheNumeros = new Map();
   function numero(d, n) {
     const clave = d + ':' + n;
     if (!cacheNumeros.has(clave)) {
-      // un mojón de ruta: cabeza redonda con la trama de la Alianza y el número abajo
-      const c = document.createElement('canvas'); c.width = 112; c.height = 136;
+      const c = document.createElement('canvas'); c.width = c.height = 128;
       const g = c.getContext('2d');
-      const mojon = new Path2D(); mojon.moveTo(4, 132); mojon.lineTo(4, 56); mojon.arc(56, 56, 52, Math.PI, 0); mojon.lineTo(108, 132); mojon.closePath();
-      g.fillStyle = '#1A140E'; g.fill(mojon);
-      g.save(); g.clip(mojon);
-      g.fillStyle = d < 0 ? AUTONOMA.color : g.createPattern(trama(d), 'repeat'); g.fillRect(0, 0, 112, 50);
-      g.fillStyle = '#1A140E'; g.fillRect(0, 50, 112, 5);
-      g.restore();
-      g.strokeStyle = '#F2ECDF'; g.lineWidth = 5; g.stroke(mojon);
-      g.fillStyle = '#F2ECDF'; g.font = '700 64px "Vollkorn SC"'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(String(n), 56, 96);
+      const forma = new Path2D();
+      SILUETAS[d].forEach(([x, y], k) => k ? forma.lineTo(64 + x * 56, 64 + y * 56) : forma.moveTo(64 + x * 56, 64 + y * 56));
+      forma.closePath();
+      g.lineJoin = 'round';
+      g.strokeStyle = '#F2ECDF'; g.lineWidth = 14; g.stroke(forma);
+      g.strokeStyle = '#1A140E'; g.lineWidth = 8; g.stroke(forma);
+      g.fillStyle = d < 0 ? AUTONOMA.color : ALIANZAS[d].color; g.fill(forma);
+      const chica = d === 0 || d === 3 || d < 0 || n > 9;
+      g.fillStyle = d < 0 ? '#1A140E' : ALIANZAS[d].tinta; g.font = `700 ${chica ? 46 : 62}px "Vollkorn SC"`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(n), 64, d === 0 ? 84 : 68);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
       cacheNumeros.set(clave, new THREE.SpriteMaterial({ map: t, depthTest: false }));
     }
@@ -527,12 +537,12 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const fichas = L.map(l => {
     const x = lonAx(l.p[0]), z = latAz(l.p[1]);
     const g = new THREE.Group(); g.position.set(x, alturaEn(x, z), z); g.scale.setScalar(1.5);
-    // donde las localidades están pegadas (el este) el mojón se achica hasta lo que hay de lugar, para que no se pisen
+    // donde las localidades están pegadas (el este) la insignia y la pieza se achican hasta lo que hay de lugar, para que no se pisen
     const cerca = Math.min(...L.filter(o => o !== l).map(o => Math.hypot(lonAx(o.p[0]) - x, latAz(o.p[1]) - z)));
     const chico = Math.max(0.55, Math.min(1, cerca / 11));
-    const cartel = new THREE.Sprite(numero(-1, 0)); cartel.scale.set(6.2 * chico, 7.5 * chico, 1); cartel.position.y = 15; cartel.renderOrder = 2;
+    const cartel = new THREE.Sprite(numero(-1, 0)); cartel.renderOrder = 2;
     g.add(cartel); escena.add(g);
-    return { g, cartel, chico, forma: null, clave: null, x0: x };
+    return { g, cartel, chico, cerca, forma: null, clave: null, x0: x };
   });
 
   // modo rol: muñequitos en vez de fichas, uno o dos por localidad (el número dice cuántos ejércitos hay). Lo que llevan en la cabeza dice la Alianza (gorra, boina, sombrero, gorro de lana, vincha);
@@ -733,7 +743,6 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const rol = opt('rol');
     fichas.forEach((f, i) => {
       f.cartel.material = numero(E.dueno[i], E.tropas[i]);
-      f.cartel.position.y = rol ? 20 : 15;
       if (congeladas.get(i) > 0) return;
       const n = Math.min(2, Math.max(1, E.tropas[i]));
       const clave = rol ? `r${E.dueno[i]}:${n}` : `f${E.dueno[i]}`;
@@ -741,6 +750,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
         if (f.forma) f.g.remove(f.forma);
         f.forma = rol ? tropa(E.dueno[i], n, i) : formaFicha(E.dueno[i]);
         f.forma.traverse(m => { if (m.isMesh) m.castShadow = true; });
+        f.forma.scale.multiplyScalar(f.chico);
         f.g.add(f.forma); f.clave = clave;
       }
       f.forma.position.y = E.sel === i ? 2.5 : 0;
@@ -870,9 +880,18 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const sopla = mesa.viento;
     fichas.forEach((f, i) => { f.g.rotation.z = sopla ? Math.sin(ahora / 90 + i) * 0.14 * sopla : 0; });
     marcar(ahora);
-    // de lejos los números son ruido: quedan los tuyos, los de 5 o más, los que están en juego y el que señalás
-    const general = camara.position.distanceTo(controles.target) > VISTA.pos.distanceTo(VISTA.mira) * 0.8;
-    fichas.forEach((f, i) => { f.cartel.visible = !general || E.dueno[i] === E.humano || E.tropas[i] >= 5 || i === E.sel || i === sobre || marcas[i].aro.visible || marcas[i].flecha.visible; });
+    // la insignia mide lo mismo en pantalla a cualquier distancia, salvo donde las localidades están pegadas: ahí no pasa
+    // del lugar que hay. Las piezas se ven recién de cerca: de lejos tapan el mapa y no dicen nada que la insignia no diga
+    const porPixel = 2 * Math.tan(camara.fov * Math.PI / 360) / lienzo.clientHeight, altoPieza = opt('rol') ? 15 : 10.5;
+    fichas.forEach((f, i) => {
+      const u = camara.position.distanceTo(f.g.position) * porPixel, senalada = i === E.sel || i === sobre;
+      const deCerca = 15 / u > 46 || congeladas.get(i) > 0;
+      if (f.forma) f.forma.visible = deCerca;
+      const lado = (senalada ? 44 * u : Math.max(Math.min(f.cerca * 0.85, 34 * u), deCerca ? 24 * u : 0)) / f.g.scale.x;
+      f.cartel.scale.set(lado, lado, 1);
+      f.cartel.position.y = deCerca ? altoPieza * f.chico + lado / 2 + 1 : 1.5;
+      f.cartel.renderOrder = senalada ? 4 : 2;
+    });
     controles.update();
     mesa.paso();
     renderer.render(escena, camara);
@@ -1061,9 +1080,9 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     $('#turno-quien').textContent = empezada ? `Turno ${Math.max(1, E.turnos)}: ${ALIANZAS[a].corto}${a === E.humano ? ' (vos)' : ''}` : 'Turno';
     $('#turno-fase').textContent = E.terminado ? 'Partida terminada' : !empezada ? '' : fases[E.fase] + (E.fase === 'refuerzos' ? `, ${E.porColocar} por ubicar` : '');
     $('#marcador').innerHTML = TODAS.map(b => `<div class="ficha-hud${b === a && empezada && !E.terminado ? ' turno' : ''}${cuenta(b) ? '' : ' fuera'}">
-        <img src="${ALIANZAS[b].icono}" alt=""><span>${ALIANZAS[b].corto}${b === E.humano && empezada ? ' <span class="vos">(vos)</span>' : E.nombres[b] ? `<span class="quien">, ${E.nombres[b]}</span>` : ''}${b === a && empezada && !E.terminado ? ', juega' : ''}</span>
+        <img src="${ALIANZAS[b].icono}" alt=""><span>${siluetaSvg(b)}${ALIANZAS[b].corto}${b === E.humano && empezada ? ' <span class="vos">(vos)</span>' : E.nombres[b] ? `<span class="quien">, ${E.nombres[b]}</span>` : ''}${b === a && empezada && !E.terminado ? ', juega' : ''}</span>
         <small>${cuenta(b)} loc., ${ejercitos(b)} ej., ${E.mano[b].length} tarj.</small></div>`).join('')
-      + `<div class="ficha-hud sin-icono"><span>Autónomas</span><small>${cuenta(-1)} loc., ${ejercitos(-1)} ej.</small></div>`;
+      + `<div class="ficha-hud sin-icono"><span>${siluetaSvg(-1)}Autónomas</span><small>${cuenta(-1)} loc., ${ejercitos(-1)} ej.</small></div>`;
 
     let acc = '';
     const piensa = { refuerzos: 'reparte sus refuerzos', ataque: 'mira por dónde atacar', reagrupar: 'acomoda sus ejércitos' };
@@ -1219,7 +1238,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     { nombre: 'Ramón', alto: 1.06, piel: '#9C6B48', pelo: '#1E1610', cara: 'bigote', cuello: 'panuelo', panuelo: '#7A1F1F', utileria: 'mate', puno: 'liso', accesorio: 'anillo' },
     { nombre: 'Hugo', alto: 0.97, anteojos: true, piel: '#C99B76', pelo: '#BDB6AA', cara: 'barba', cuello: 'poncho', poncho: '#6E2A2A', utileria: 'cuaderno', puno: 'liso', accesorio: 'reloj' },
     { nombre: 'Nélida', mujer: true, aros: true, alto: 0.94, piel: '#E8C4A0', pelo: '#8A6A45', peinado: 'trenza', cuello: 'poncho', poncho: '#4A3A2A', utileria: 'cuaderno', puno: 'arremangada', accesorio: 'pulsera' }];
-  $('#eleccion').innerHTML = ALIANZAS.map((al, a) => `<button data-a="${a}"><img src="${al.icono}" alt=""><span>${al.nombre}<small>Ficha: ${al.forma}. Trama: ${al.trama}.</small></span></button>`).join('');
+  $('#eleccion').innerHTML = ALIANZAS.map((al, a) => `<button data-a="${a}"><img src="${al.icono}" alt=""><span>${al.nombre}<small>Ficha: ${al.forma}. Trama: ${al.trama}. Insignia: ${NOMBRE_SILUETA[a]}.</small></span></button>`).join('');
   document.querySelectorAll('#eleccion button').forEach(b => {
     b.onclick = () => {
       sonar('aceptar');

@@ -739,11 +739,11 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   }
   function velar(B, caja, dt) {
     const P = B.persona, lejos = camara.position.distanceTo(controles.target);
-    const tapa = [P.pecho, P.tope].some(o => {
+    const tapa = [P.pecho, P.tope, P.apoyoDer, P.apoyoIzq].some(o => {
       const w = o.getWorldPosition(V(0, 0, 0)), q = w.clone().project(camara);
-      return q.z < 1 && q.x > caja.x0 && q.x < caja.x1 && q.y > caja.y0 && q.y < caja.y1 && camara.position.distanceTo(w) < lejos;
+      return q.z < 1 && q.x > Math.min(-1, caja.x0) && q.x < Math.max(1, caja.x1) && q.y > Math.min(-1, caja.y0) && q.y < Math.max(1, caja.y1) && camara.position.distanceTo(w) < lejos;
     });
-    B.velo += ((tapa ? 0.22 : 1) - B.velo) * (1 - Math.exp(-dt * 6));    if (!B.mallas) {
+    B.velo += ((tapa ? 0.1 : 1) - B.velo) * (1 - Math.exp(-dt * 6));    if (!B.mallas) {
       B.mallas = [];
       [P.grupo, B.der.grupo, B.izq && B.izq.grupo, B.vara].forEach(o => o && o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); B.mallas.push(m); } }));
     }
