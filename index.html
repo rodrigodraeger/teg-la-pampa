@@ -253,6 +253,7 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 <script src="data.js"></script>
 <script src="personas.js"></script>
 <script src="mesa.js"></script>
+<script src="habitacion.js"></script>
 <script src="reglas.js"></script>
 <script src="juego.js"></script>
 </head>
@@ -301,6 +302,12 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
         <label><input type="checkbox" id="o-dados" checked> Tirar los dados en la bandeja</label>
         <label><input type="checkbox" id="o-defensa"> Defenderte con tus dados cuando te atacan</label>
         <label><input type="checkbox" id="o-brazo" checked> Brazos que mueven las piezas</label>
+        <label for="lugar">Dónde se juega</label>
+        <select id="lugar">
+          <option value="campo">En el campo, bajo el cielo, con el molino y los caldenes</option>
+          <option value="quincho" selected>En el quincho, al lado de la parrilla</option>
+          <option value="living">En el living, entre la biblioteca y el reloj de pie</option>
+        </select>
         <h2 style="margin-top:12px">Ritmo y música</h2>
         <label for="ritmo">Ritmo de la IA</label>
         <select id="ritmo">

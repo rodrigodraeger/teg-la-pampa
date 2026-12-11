@@ -168,7 +168,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   let sonidoDados = () => {};
 
   // ---------- cartas de situación ----------
-  const PILA = V(borde.x0 + ancho * 0.22, Y, borde.z0 - 58);
+  // la mesa termina 58 más allá del borde norte del tablero: la pila queda adentro
+  const PILA = V(borde.x0 + ancho * 0.22, Y, borde.z0 - 30);
   const cartas = [];
   function caraCarta(nombre, texto) {
     const c = document.createElement('canvas'); c.width = 360; c.height = 500;
@@ -224,13 +225,13 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   const matPart = new THREE.PointsMaterial({ color: '#BDB4A6', size: 1.8, transparent: true, opacity: 0.85, depthWrite: false });
   const particulas = new THREE.Points(geoPart, matPart); particulas.visible = false; particulas.frustumCulled = false;
   escena.add(particulas);
-  let clima = null, temblor = 0, viento = 0;
+  let clima = null, temblor = 0, viento = 0, colorNiebla = '#5C4A36';
   const azar = (a, b) => a + Math.random() * (b - a);
   function sembrar(k) { posPart.set([azar(borde.x0 - 60, borde.x1 + 60), azar(5, 160), azar(borde.z0 - 60, borde.z1 + 60)], k * 3); }
 
   function efecto(id) {
     escena.fog = null; particulas.visible = false; clima = null;
-    if (id === 'neblina') escena.fog = new THREE.Fog('#5C4A36', 450, 1300);
+    if (id === 'neblina') escena.fog = new THREE.Fog(colorNiebla, 450, 1300);
     if (id === 'cenizas' || id === 'viento' || id === 'ciclon') {
       clima = id; particulas.visible = true;
       matPart.color.set(id === 'cenizas' ? '#8F887E' : '#C9B79A');
@@ -718,10 +719,18 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     B.puntaIzq = B.persona.apoyoIzq.getWorldPosition(V(0, 0, 0));
     B.seguir = (p, cerrar) => { B.objetivo = p.clone(); B.cerrar = cerrar; B.ultimo = performance.now(); };
     brazos.push(B);
+    sentar1(B);
     mostrar(B);
   }
+  // la silla va aparte de la persona: con los brazos apagados la silla queda vacía en su lugar
+  let fabricaSilla = null;
+  function sentar1(B) {
+    if (B.asiento === 'sur' || !fabricaSilla) return;
+    if (B.silla) escena.remove(B.silla);
+    B.silla = fabricaSilla(); escena.add(B.silla); B.mallas = null;
+  }
   // tu cuerpo no se dibuja: desde la cámara solo se ve tu brazo
-  const mostrar = B => { [B.der, B.izq].forEach(o => { if (o) o.grupo.visible = brazosVisibles; }); B.persona.grupo.visible = brazosVisibles && B.asiento !== 'sur'; };
+  const mostrar = B => { [B.der, B.izq].forEach(o => { if (o) o.grupo.visible = brazosVisibles; }); B.persona.grupo.visible = brazosVisibles && B.asiento !== 'sur'; if (B.silla) B.silla.piernas.visible = B.persona.grupo.visible; };
   // la sombra se apoya en lo que haya debajo de la mano y se abre y aclara cuanto más alta va
   function sombrear(s, p, visible) {
     s.visible = visible;
@@ -745,7 +754,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     });
     B.velo += ((tapa ? 0.1 : 1) - B.velo) * (1 - Math.exp(-dt * 6));    if (!B.mallas) {
       B.mallas = [];
-      [P.grupo, B.der.grupo, B.izq && B.izq.grupo, B.vara].forEach(o => o && o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); B.mallas.push(m); } }));
+      [P.grupo, B.der.grupo, B.izq && B.izq.grupo, B.vara, B.silla].forEach(o => o && o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); B.mallas.push(m); } }));
     }
     const ve = B.velo < 0.99;
     B.mallas.forEach(m => { m.material.transparent = ve; m.material.opacity = B.velo; m.material.depthWrite = !ve; });
@@ -814,6 +823,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     const caja = cajaTablero();
     brazos.forEach(B => {
       B.vara.visible = false;
+      if (B.silla) { const g = B.persona.grupo; B.silla.position.set(g.position.x, Y - HUNDIDA * ESCALA, g.position.z); B.silla.rotation.y = g.rotation.y; B.silla.scale.setScalar(ESCALA); }
       if (!B.der.grupo.visible) { B.sombraDer.visible = false; if (B.sombraIzq) B.sombraIzq.visible = false; return; }
       const P = B.persona, g = P.grupo, { casa, eje, rango } = B.lugar;
       const activo = ahora - B.ultimo <= 1300;
@@ -901,5 +911,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     get ocupada() { return !!viaje; },
     set sonido(f) { sonidoDados = f; },
     mostrarBrazos(si) { brazosVisibles = si; brazos.forEach(mostrar); },
+    sentar(fabrica) { fabricaSilla = fabrica; brazos.forEach(B => { sentar1(B); mostrar(B); }); },
+    set niebla(c) { colorNiebla = c; if (escena.fog) escena.fog.color.set(c); },
   };
 };

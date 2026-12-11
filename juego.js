@@ -329,11 +329,14 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   controles.enableDamping = true;
   // la rueda acerca hacia donde está el puntero: así se entra al este, donde las localidades son chicas, sin correr el mapa a mano
   controles.zoomToCursor = true;
-  // más acostada que esto, las piezas de adelante tapan a las de atrás
-  controles.maxPolarAngle = 1.05;
+  // se puede acostar la cámara hasta ver la habitación y a quienes juegan; las piezas que se tapan se resuelven en cuadro()
+  controles.maxPolarAngle = 1.42;
+  // arrastrar corre la vista sobre la mesa, no hacia arriba
+  controles.screenSpacePanning = false;
   controles.minDistance = 60;
   controles.maxDistance = 1100;
-  escena.add(new THREE.HemisphereLight('#F3EAD8', '#3E3226', 1.1));
+  const cielo = new THREE.HemisphereLight('#F3EAD8', '#3E3226', 1.1);
+  escena.add(cielo);
   const sol = new THREE.DirectionalLight('#FFF3DD', 2.2);
   sol.position.set(-170, 430, -210);
   escena.add(sol);
@@ -479,11 +482,6 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const losa = new THREE.Mesh(new THREE.BoxGeometry(ancho, 4, largo), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }));
   losa.position.set(0, -2.01, (T.z[0] + T.z[ny - 1]) / 2);
   escena.add(losa);
-  const vetas = new THREE.TextureLoader().load(window.MADERA);
-  vetas.wrapS = vetas.wrapT = THREE.RepeatWrapping; vetas.repeat.set(5, 5); vetas.colorSpace = THREE.SRGBColorSpace;
-  const tabla = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ map: vetas, color: '#5A4634', roughness: 0.85 }));
-  tabla.rotation.x = -Math.PI / 2; tabla.position.y = -4.05; tabla.receiveShadow = true;
-  escena.add(tabla);
 
   // fichas
   function formaFicha(d) {
@@ -763,6 +761,9 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   const mesa = window.crearMesa(THREE, CANNON, { escena, camara, controles, lienzo,
     borde: { x0: T.x[0], x1: T.x[nx - 1], z0: T.z[0], z1: T.z[ny - 1] }, suelo: alturaEn });
   mesa.sonido = () => sonar('dados');
+  // la mesa, el lugar alrededor y las sillas salen de habitacion.js; se elige en el menú
+  const habitacion = window.crearHabitacion(THREE, { escena, sol, cielo, Y: -4.05 });
+  function ponerLugar() { const D = habitacion.poner($('#lugar').value); mesa.sentar(() => habitacion.silla(habitacion.modo)); mesa.niebla = D.niebla; }
 
   // efectos sobre el tablero: arco del ataque, sacudón de quien defiende, salto de la ficha que anexa
   const efectos = [];
@@ -872,6 +873,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   }
   addEventListener('resize', () => { redimensionar(); actualizar(); });
   redimensionar();
+  const MIRA_MIN = new THREE.Vector3(-330, -4, -340), MIRA_MAX = new THREE.Vector3(440, 80, 300);
   function cuadro() {
     requestAnimationFrame(cuadro);
     if (sucio) { pintarMapa(); actualizarFichas(); sucio = false; }
@@ -886,16 +888,24 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     // la insignia mide lo mismo en pantalla a cualquier distancia, salvo donde las localidades están pegadas: ahí no pasa
     // del lugar que hay. Las piezas se ven recién de cerca: de lejos tapan el mapa y no dicen nada que la insignia no diga
     const porPixel = 2 * Math.tan(camara.fov * Math.PI / 360) / lienzo.clientHeight, altoPieza = opt('rol') ? 15 : 10.5;
+    // con la cámara acostada solo se paran las piezas cerca del centro de la vista: las demás se taparían entre sí y queda la insignia
+    const lejos = camara.position.distanceTo(controles.target), tendida = controles.getPolarAngle() > 1.05;
     fichas.forEach((f, i) => {
       const u = camara.position.distanceTo(f.g.position) * porPixel, senalada = i === E.sel || i === sobre;
-      const deCerca = 15 / u > 46 || congeladas.get(i) > 0;
+      const deCerca = (15 / u > 46 && (!tendida || f.g.position.distanceTo(controles.target) < lejos * 0.3)) || congeladas.get(i) > 0;
+      // mirada de costado, el lugar entre una localidad y la de atrás se achica en pantalla: la insignia también
+      const achata = Math.min(1, Math.max(0.4, (camara.position.y - f.g.position.y) / (u / porPixel) / 0.5));
       if (f.forma) f.forma.visible = deCerca;
-      const lado = (senalada ? 44 * u : Math.max(Math.min(f.cerca * 0.85, 34 * u), deCerca ? 24 * u : 0)) / f.g.scale.x;
+      const lado = (senalada ? 44 * u : Math.max(Math.min(f.cerca * 0.85 * achata, 34 * u), deCerca ? 24 * u : 0)) / f.g.scale.x;
       f.cartel.scale.set(lado, lado, 1);
       f.cartel.position.y = deCerca ? altoPieza * f.chico + lado / 2 + 1 : 1.5;
       f.cartel.renderOrder = senalada ? 4 : 2;
     });
     controles.update();
+    // el centro de la vista no se va de la mesa: acercando hacia el puntero con la cámara acostada se iba al horizonte
+    const centro = controles.target.clone().clamp(MIRA_MIN, MIRA_MAX);
+    if (!centro.equals(controles.target)) { camara.position.add(centro.clone().sub(controles.target)); controles.target.copy(centro); }
+    habitacion.paso(camara, mesa.viento);
     mesa.paso();
     renderer.render(escena, camara);
   }
@@ -1200,15 +1210,17 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   $('#musica').onclick = () => { if (musica.paused) musica.play(); else musica.pause(); };
   $('#tema').onchange = () => { const sonaba = !musica.paused; musica.src = 'sonidos/musica/' + $('#tema').value; if (sonaba) musica.play(); };
   $('#o-rol').onchange = () => pintar();
+  $('#lugar').onchange = ponerLugar;
   $('#o-brazo').onchange = () => mesa.mostrarBrazos(opt('brazo'));
 
   // las opciones quedan como las dejaste; en el teléfono los brazos arrancan apagados porque pesan
-  const OPCIONES = 'teg-la-pampa-opciones', CAMPOS = ['#o-rol', '#o-dados', '#o-defensa', '#o-brazo', '#ritmo', '#dificultad', '#tema'];
+  const OPCIONES = 'teg-la-pampa-opciones', CAMPOS = ['#o-rol', '#o-dados', '#o-defensa', '#o-brazo', '#ritmo', '#dificultad', '#tema', '#lugar'];
   const valorDe = el => el.type === 'checkbox' ? el.checked : el.value;
   const previas = JSON.parse(localStorage.getItem(OPCIONES));
   if (previas) CAMPOS.forEach(c => { if (c in previas) $(c)[$(c).type === 'checkbox' ? 'checked' : 'value'] = previas[c]; });
   else if (matchMedia('(max-width: 820px)').matches) $('#o-brazo').checked = false;
   musica.src = 'sonidos/musica/' + $('#tema').value;
+  ponerLugar();
   CAMPOS.forEach(c => $(c).addEventListener('change', () => localStorage.setItem(OPCIONES, JSON.stringify(Object.fromEntries(CAMPOS.map(k => [k, valorDe($(k))]))))));
 
   // ---------- tu mano: elección y vista previa ----------
