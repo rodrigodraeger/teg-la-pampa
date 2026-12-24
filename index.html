@@ -129,13 +129,18 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .naipe .tipo { font-size: 13px; color: var(--veta); display: flex; align-items: center; gap: 4px; }
 .naipe .sim { width: 18px; height: 18px; flex: none; color: var(--tinta); }
+.naipe .tipo i { font-style: normal; font-weight: 700; font-size: 14px; color: var(--tinta); letter-spacing: 1px; }
 .naipe .mapa { width: 57px; height: 62px; margin: 0 auto; display: block; }
-.naipe .lamina { width: 100%; display: block; border-bottom: 1px solid var(--tinta); margin-bottom: 2px; }
-.naipe.comodin > .sim { width: 56px; height: 56px; margin: 3px auto; }
+.naipe .arcano { width: 100%; display: block; }
+.naipe.arc { height: 178px; }
+.naipe.arc .tipo { justify-content: space-between; }
+.naipe.arc b { text-align: center; border-top: 1px solid var(--tinta); border-bottom: 1px solid var(--tinta); padding: 1px 0 2px; }
+.naipe.arc small { text-align: center; }
+.naipe .lamina { width: 100%; display: block; margin-bottom: 2px; }
 .naipe b { font-size: 14px; line-height: 1.15; }
 .naipe small { font-size: 13px; color: var(--veta); line-height: 1.2; }
 .naipe .marca { font-size: 13px; color: var(--tinta); font-weight: 700; text-decoration: underline; }
-.naipe.ancha { width: 170px; height: auto; min-height: 152px; }
+.naipe.ancha, .naipe.ancha.arc { width: 170px; height: auto; min-height: 152px; }
 .naipe.ancha b { font-size: 16px; }
 .naipe.ancha small { font-size: 13px; }
 .naipe.objetivo { display: block; cursor: pointer; }
@@ -222,9 +227,10 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
   .naipe { width: 84px; height: 112px; padding: 5px 6px; gap: 2px; }
   .naipe.ancha { width: 150px; min-height: 112px; }
   .naipe.ancha b { font-size: 14px; }
-  .naipe .mapa { width: 31px; height: 34px; }
+  .naipe.arc { height: 132px; }
+  .naipe .arcano { height: 46px; }
+  .naipe.arc b { font-size: 13px; }
   .naipe.objetivo .mapa { width: 44px; height: 48px; }
-  .naipe.comodin > .sim { width: 34px; height: 34px; }
   #pactos { width: 210px; padding: 6px 8px; }
   #pactos p { font-size: 13px; margin-bottom: 1px; }
   #pactos button { font-size: 13px; padding: 2px 6px; }
@@ -257,11 +263,12 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
   #abajo { overflow-x: auto; gap: 8px; padding: 6px 8px; }
   .naipe { width: 84px; height: 120px; padding: 5px 6px; }
   .naipe.ancha { width: 132px; min-height: 120px; }
-  .naipe .mapa { width: 35px; height: 38px; }
+  .naipe.arc { height: 140px; }
+  .naipe .arcano { height: 50px; }
+  .naipe.arc b { font-size: 13px; }
   .naipe.objetivo .mapa { width: 30px; height: 33px; }
   .naipe .tipo { font-size: 12px; gap: 3px; }
   .naipe .tipo .sim { width: 14px; height: 14px; }
-  .naipe.comodin > .sim { width: 36px; height: 36px; }
   #pactos { width: 200px; flex: 0 0 auto; }
   #menu .columnas { grid-template-columns: 1fr; }
 }

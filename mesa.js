@@ -171,14 +171,15 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   // la mesa termina 58 más allá del borde norte del tablero: la pila queda adentro
   const PILA = V(borde.x0 + ancho * 0.22, Y, borde.z0 - 30);
   const cartas = [];
-  function caraCarta({ nombre, texto, dibujo }) {
+  function caraCarta({ num, nombre, texto, dibujo }) {
     const c = document.createElement('canvas'); c.width = 360; c.height = 500;
     const g = c.getContext('2d');
     g.fillStyle = '#EFE7D6'; g.fillRect(0, 0, 360, 500);
     g.strokeStyle = '#1A140E'; g.lineWidth = 5; g.strokeRect(12, 12, 336, 476);
     g.lineWidth = 1.5; g.strokeRect(21, 21, 318, 458);
-    g.fillStyle = '#5C4A36'; g.font = '600 24px "Vollkorn SC"'; g.textAlign = 'center';
-    g.fillText('Carta de situación', 180, 60);
+    g.fillStyle = '#1A140E'; g.font = '700 34px "Vollkorn SC"'; g.textAlign = 'center';
+    g.fillText(num, 180, 62);
+    g.fillRect(40, 72, 280, 1.5); g.fillRect(40, 216, 280, 1.5);
     g.save(); g.translate(30, 78); g.scale(3, 3); g.lineCap = g.lineJoin = 'round';
     for (const [m, d] of dibujo) {
       const p = new Path2D(d);
