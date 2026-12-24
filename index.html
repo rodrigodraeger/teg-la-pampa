@@ -28,7 +28,7 @@ body {
 #app { position: relative; height: 100vh; overflow: hidden; }
 #lienzo { display: block; width: 100%; height: 100%; cursor: pointer; }
 /* versalitas para títulos, botones y rótulos; el texto corrido va en la Vollkorn común, que se lee mejor */
-h1, h2, button, select, summary, #hud .bloque, .ficha-hud span, .naipe .tipo, .naipe b, .grupo > small { font-family: "Vollkorn SC", serif; }
+h1, h2, button, summary, #hud .bloque, .ficha-hud span, .naipe .tipo, .naipe b, .grupo > small { font-family: "Cinzel", "Vollkorn SC", serif; }
 h1 { font-size: 26px; font-weight: 700; margin: 0; }
 h2 { font-size: 17px; font-weight: 600; margin: 0 0 6px; color: var(--yerba); }
 p { margin: 0 0 6px; }
@@ -272,6 +272,83 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
   #pactos { width: 200px; flex: 0 0 auto; }
   #menu .columnas { grid-template-columns: 1fr; }
 }
+/* títulos y paneles: letra de inscripción, paneles sin caja, portada a pantalla completa */
+h1 { font-size: 30px; letter-spacing: .03em; line-height: 1.05; }
+h2 { font-size: 15px; letter-spacing: .02em; }
+select { font-family: "Vollkorn", serif; background: var(--madera-oscura); }
+button { font-weight: 600; font-size: 13px; letter-spacing: .02em; padding: 8px 13px; background: transparent; border-color: var(--texto-suave); }
+button:hover:not(:disabled) { background: var(--texto); color: var(--tinta); }
+button.principal { font-weight: 700; }
+.tabla-oscura, .capa, #tirada, #anuncio, .aviso, #tip, #pasar, #aviso-dados, #guardada {
+  background: rgba(26, 20, 14, .93); border: 0; border-top: 2px solid var(--veta); border-radius: 4px;
+}
+#pasar, #aviso-dados, #tutorial, #guardada { border-top-color: var(--yerba); }
+#hud { background: rgba(26, 20, 14, .93); padding: 7px 14px 0; }
+#hud .bloque small { font-size: 11px; letter-spacing: .04em; }
+#hud .bloque b { font-size: 18px; letter-spacing: .02em; }
+#camara button, #b-menu, #b-mesa { font-size: 12px; padding: 5px 9px; }
+#marcador { gap: 0; border-top: 1px solid var(--veta); }
+.ficha-hud { border: 0; border-radius: 0; background: none; padding: 5px 10px; border-left: 1px solid var(--veta); }
+.ficha-hud:first-child { border-left: 0; }
+.ficha-hud img, .eleccion img, .alianza img, #registro img, .region img { background: none; filter: invert(1); }
+.ficha-hud.turno { background: var(--yerba); color: var(--tinta); }
+.ficha-hud.turno img { filter: none; }
+.ficha-hud.turno small, .ficha-hud.turno .vos { color: var(--tinta); }
+.ficha-hud span { font-size: 12px; font-weight: 700; }
+.grupo > small { font-size: 12px; letter-spacing: .03em; color: var(--texto); text-shadow: 0 1px 2px var(--tinta), 0 0 6px var(--tinta); }
+.naipe { box-shadow: inset 0 0 0 3px var(--texto), inset 0 0 0 4px var(--tinta), 0 9px 18px rgba(0, 0, 0, .6); }
+.naipe b { font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+.naipe.ancha b { font-size: 14px; }
+.naipe.ancha.objetivo b { font-size: 12px; }
+#mano .naipe:not(.vacia):hover { transform: translateY(-10px); }
+#anuncio { width: 440px; padding: 16px 22px 18px; }
+#anuncio h1 { font-size: 32px; margin: 4px 0 8px; }
+#final h1 { font-size: 46px; margin-bottom: 14px; }
+#tutorial h2 { font-size: 17px; }
+
+#inicio {
+  left: 0; top: 0; transform: none; width: 100%; height: 100%; max-height: none;
+  background: rgba(20, 15, 10, .84); border: 0; border-radius: 0; padding: 5vh 6vw 4vh;
+  display: grid; grid-template-columns: 5fr 6fr; gap: 0 6vw; align-content: start;
+}
+#app:has(#inicio:not(.oculto)) :is(#hud, #lado, #abajo, #avisos) { visibility: hidden; }
+#inicio h1 { font-size: clamp(44px, 7.4vw, 104px); font-weight: 900; line-height: .92; letter-spacing: .02em; margin: 0; }
+#inicio h1 span { display: block; font-size: .52em; font-weight: 500; letter-spacing: .12em; margin-top: .18em; }
+#inicio h1::after { content: ""; display: block; width: 96px; height: 4px; background: var(--yerba); margin: 22px 0 20px; }
+#inicio .lore { font-size: 17px; line-height: 1.5; max-width: 34em; }
+#inicio h2 { font-size: 20px; margin: 6px 0 12px; }
+#guardada { margin-top: 16px; padding: 12px 14px; max-width: 34em; }
+#guardada button { font-size: 15px; padding: 10px 18px; }
+.eleccion { grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 0; }
+.eleccion button {
+  align-items: flex-start; gap: 14px; padding: 14px 14px 14px 12px; font-family: "Vollkorn", serif; font-weight: 400; font-size: 14px; letter-spacing: 0;
+  background: rgba(26, 20, 14, .9); border: 0; border-top: 6px solid var(--c); border-radius: 4px; color: var(--texto);
+}
+.eleccion button:hover:not(:disabled) { background: var(--texto); color: var(--tinta); }
+.eleccion button:hover img { filter: none; }
+.eleccion button:hover small { color: var(--veta); }
+.eleccion img { width: 56px; height: 56px; padding: 0; flex: none; }
+.eleccion b { display: block; font-family: "Cinzel", serif; font-size: 16px; letter-spacing: .02em; margin-bottom: 3px; }
+.eleccion small { font-size: 13px; line-height: 1.3; }
+.armar summary { font-size: 13px; }
+@media (max-height: 700px) and (min-width: 821px) {
+  #inicio { padding-top: 3vh; }
+  #inicio h1 { font-size: 60px; }
+  #inicio h1::after { margin: 12px 0 10px; }
+  #inicio .lore { font-size: 15px; line-height: 1.4; }
+  #guardada { margin-top: 8px; padding: 8px 12px; }
+  #guardada button { padding: 7px 16px; }
+}
+@media (max-width: 820px) {
+  #inicio { display: block; padding: 22px 18px; }
+  #inicio .lore { font-size: 15px; }
+  .eleccion { grid-template-columns: 1fr; }
+  .eleccion img { width: 44px; height: 44px; }
+  #camara button, #b-menu, #b-mesa { font-size: 11px; padding: 6px 6px; }
+  #anuncio { padding: 12px 14px; }
+  #anuncio h1 { font-size: 24px; }
+  #final h1 { font-size: 32px; }
+}
 </style>
 <script src="lib/motor.js"></script>
 <script src="data.js"></script>
@@ -364,10 +441,13 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
   </div>
 
   <div id="inicio" class="capa">
-    <h1>TEG La Pampa</h1>
-    <p>En el tablero están las 80 localidades de La Pampa. Cuatro Alianzas arrancan con 15 cada una; las otras 20 están libres.</p>
+    <div>
+    <h1>TEG <span>La Pampa</span></h1>
+    <p class="lore"></p>
     <div id="guardada" class="oculto"></div>
-    <h2 style="margin-top:12px">Elegí tu Alianza</h2>
+    </div>
+    <div>
+    <h2>Elegí tu Alianza</h2>
     <div class="eleccion" id="eleccion"></div>
     <details class="armar">
     <summary>Tu mano en la mesa: piel, manga, puño y muñeca</summary>
@@ -393,6 +473,7 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
     </div>
     </details>
     <p class="sub" style="margin-top:10px">Arrastrá para girar el tablero, la rueda acerca y aleja, con el botón derecho lo corrés. Con el teclado: flechas o WASD corren, Q y E giran, + y - acercan, R vuelve a la vista general. Al elegir tu Alianza arranca un tutorial corto.</p>
+    </div>
   </div>
 
   <div id="tutorial" class="capa oculto"></div>
