@@ -369,10 +369,29 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     Object.assign(sol.shadow.camera, { left: -520, right: 520, top: 520, bottom: -520, near: 50, far: 1300 });
   }
 
-  const lonAx = lon => (lon - T.lon0) * T.mx / 1000;
-  const latAz = lat => -(lat - T.lat0) * 110.574;
-  const axLon = x => T.lon0 + x * 1000 / T.mx;
-  const azLat = z => T.lat0 - z / 110.574;
+  // el este junta muchas localidades chicas y el oeste pocas y grandes: el tablero se estira donde hay más y se
+  // achica donde hay menos, cada eje por su lado, sin mover los bordes. La textura se estira sola con la malla
+  function estirar(vals, a, b, mezcla) {
+    const N = 64, sigma = 18, paso = (b - a) / N, d = new Float64Array(N);
+    for (const v of vals) for (let k = 0; k < N; k++) d[k] += Math.exp(-((a + (k + 0.5) * paso - v) ** 2) / (2 * sigma * sigma));
+    const media = d.reduce((t, v) => t + v, 0) / N, acum = [0];
+    for (let k = 0; k < N; k++) acum.push(acum[k] + (1 - mezcla) + mezcla * d[k] / media);
+    const tramo = v => Math.max(0, Math.min(N - 1, Math.floor((v - a) / paso)));
+    return {
+      ida(v) { const t = Math.max(0, Math.min(N, (v - a) / paso)), k = Math.min(N - 1, Math.floor(t)); return a + (acum[k] + (acum[k + 1] - acum[k]) * (t - k)) * paso; },
+      vuelta(w) { const t = Math.max(0, Math.min(N, (w - a) / paso)); let k = 0; while (k < N - 1 && acum[k + 1] < t) k++; return a + (k + (t - acum[k]) / (acum[k + 1] - acum[k])) * paso; },
+      pendiente: v => acum[tramo(v) + 1] - acum[tramo(v)],
+    };
+  }
+  const rectoX = lon => (lon - T.lon0) * T.mx / 1000, rectoZ = lat => -(lat - T.lat0) * 110.574;
+  const EX = estirar(L.map(l => rectoX(l.p[0])), T.x[0], T.x[T.nx - 1], 0.6);
+  const EZ = estirar(L.map(l => rectoZ(l.p[1])), T.z[0], T.z[T.ny - 1], 0.4);
+  if (EX.ida(EX.vuelta(100)) - 100 > 0.01 || T.z[0] > T.z[T.ny - 1]) throw new Error('La deformación del tablero no cierra');
+  T.x = Array.from(T.x, EX.ida); T.z = Array.from(T.z, EZ.ida);
+  const lonAx = lon => EX.ida(rectoX(lon));
+  const latAz = lat => EZ.ida(rectoZ(lat));
+  const axLon = x => T.lon0 + EX.vuelta(x) * 1000 / T.mx;
+  const azLat = z => T.lat0 - EZ.vuelta(z) / 110.574;
 
   const altura = new Uint16Array(Uint8Array.from(atob(T.alt), c => c.charCodeAt(0)).buffer);
   const nx = T.nx, ny = T.ny;
@@ -394,8 +413,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   geo.computeVertexNormals();
 
   function alturaEn(x, z) {
-    const c = Math.round((x - T.x[0]) / (T.x[nx - 1] - T.x[0]) * (nx - 1));
-    let r = 0;
+    let c = 0, r = 0;
+    while (c < nx - 1 && T.x[c + 1] < x) c++;
     while (r < ny - 1 && T.z[r + 1] < z) r++;
     let h = 0;
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
@@ -463,10 +482,26 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     ex.drawImage(anillo, 0, 0);
   }
   ex.font = '600 17px "Vollkorn SC"'; ex.textAlign = 'center'; ex.lineJoin = 'round';
-  L.forEach((l, i) => {
+  // el nombre se dibuja encogido lo mismo que la malla lo va a estirar, para que en la mesa quede derecho.
+  // Primero los ejidos grandes; si un nombre pisa a otro prueba arriba de la insignia y, si tampoco entra, no va:
+  // queda en el cartel que sale al pasar el puntero
+  const puestos = [];
+  L.map((l, i) => i).sort((p, q) => L[q].a.flat().length - L[p].a.flat().length).forEach(i => {
     const [x, y] = aPix(CENTROS[i]);
-    ex.lineWidth = 4; ex.strokeStyle = '#1A140E'; ex.strokeText(l.n, x, y + 22);
-    ex.fillStyle = '#F2ECDF'; ex.fillText(l.n, x, y + 22);
+    const kx = 1 / EX.pendiente(rectoX(CENTROS[i][0])), kz = 1 / EZ.pendiente(rectoZ(CENTROS[i][1]));
+    // la letra crece hasta llenar el ancho del ejido: grande en el oeste, chica donde las localidades se aprietan
+    const xs = L[i].a.flat().map(p => aPix(p)[0]), cabe = (Math.max(...xs) - Math.min(...xs)) * 0.8;
+    const f = Math.max(0.9, Math.min(2.1, cabe / (ex.measureText(L[i].n).width * kx)));
+    const w = ex.measureText(L[i].n).width * f * kx / 2 + 3, h = 11 * f * kz;
+    // la insignia mide lo mismo en pantalla a cualquier distancia: el nombre se aparta de ella lo que el ejido deje
+    const ys = L[i].a.flat().map(p => aPix(p)[1]), baja = Math.max(14 + 10 * f, Math.min(56, (Math.max(...ys) - Math.min(...ys)) * 0.3) / kz);
+    const dy = [baja, -baja - 6].map(d => d * kz).find(d => !puestos.some(c => Math.abs(c[0] - x) < c[2] + w && Math.abs(c[1] - (y + d)) < c[3] + h));
+    if (dy === undefined) return;
+    puestos.push([x, y + dy, w, h]);
+    ex.save(); ex.translate(x, y + dy); ex.scale(kx * f, kz * f);
+    ex.lineWidth = 4; ex.strokeStyle = '#1A140E'; ex.strokeText(L[i].n, 0, 0);
+    ex.fillStyle = '#F2ECDF'; ex.fillText(L[i].n, 0, 0);
+    ex.restore();
   });
 
   // las tramas tienen que leerse con el tablero entero a la vista y sin depender del color:
@@ -1209,9 +1244,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
 
     const otras = TODAS.filter(b => b !== E.humano && cuenta(b) > 0);
     $('#pactos').innerHTML = `<h2>Pactos</h2>
-      ${otras.map(b => `<p>${ALIANZAS[b].corto}: ${enPacto(E.humano, b) ? `pacto hasta tu turno de la ronda ${E.pactos[clavePacto(E.humano, b)].fin}` : E.ronda < (E.sinPacto[b] || 0) ? `sin pacto, se puede proponer desde la ronda ${E.sinPacto[b]}` : 'sin pacto'}</p>`).join('')}
-      <div class="botones">${libre ? otras.filter(puedeProponer).map(b => `<button data-pacto="${b}">Proponer a ${ALIANZAS[b].corto}</button>`).join('') : ''}</div>
-      <p class="sub" style="font-size:13px">No atacarse durante ${RONDAS_PACTO} rondas. Al terminar, ${ESPERA_PACTO} rondas de espera para renovarlo.</p>`;
+      ${otras.map(b => `<p>${ALIANZAS[b].corto}: ${enPacto(E.humano, b) ? `pacto hasta tu turno de la ronda ${E.pactos[clavePacto(E.humano, b)].fin}` : E.ronda < (E.sinPacto[b] || 0) ? `sin pacto, se puede proponer desde la ronda ${E.sinPacto[b]}` : 'sin pacto'}${libre && puedeProponer(b) ? ` <button data-pacto="${b}" aria-label="Proponer un pacto a ${ALIANZAS[b].corto}">Proponer</button>` : ''}</p>`).join('')}
+      <p class="sub" style="font-size:13px">Un pacto es no atacarse durante ${RONDAS_PACTO} rondas.</p>`;
     document.querySelectorAll('[data-pacto]').forEach(b => { b.onclick = () => proponerPacto(+b.dataset.pacto); });
     // la barra y la mesa de abajo cambian de alto según la pantalla y lo que haya en juego: los cuadros se apoyan en ellas
     $('#app').style.setProperty('--techo', $('#hud').offsetHeight + 8 + 'px');
