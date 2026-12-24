@@ -18,13 +18,13 @@ async function iniciar(THREE, OrbitControls, CANNON) {
 
   const ALIANZAS = [
     { nombre: 'Guardianes del Salitral', corto: 'Salitral', color: '#ECE9E1', tinta: '#3B3026',
-      forma: 'pirámide de sal', trama: 'puntos', icono: D.iconos['Salitral'] },
+      forma: 'pirámide de sal', trama: 'puntos', lema: 'Cuidan las salinas y el agua escasa del oeste. Aguantan con poco.', icono: D.iconos['Salitral'] },
     { nombre: 'Guardianes del Mate', corto: 'Mate', color: '#5E8A2E', tinta: '#121C06',
-      forma: 'mate con bombilla', trama: 'rayas', icono: D.iconos['Mate'] },
+      forma: 'mate con bombilla', trama: 'rayas', lema: 'Cuidan la ronda y la palabra dada. Antes de pelear, proponen un pacto.', icono: D.iconos['Mate'] },
     { nombre: 'Guardianes del Caldén', corto: 'Caldén', color: '#A4462F', tinta: '#250C05',
-      forma: 'caldén', trama: 'damero', icono: D.iconos['Caldén'] },
+      forma: 'caldén', trama: 'damero', lema: 'Cuidan el monte de caldén. No regalan un metro de sombra.', icono: D.iconos['Caldén'] },
     { nombre: 'Guardianes del Ñandú', corto: 'Ñandú', color: '#3E5C7A', tinta: '#0C1622',
-      forma: 'huevo de ñandú', trama: 'cruces', icono: iconoNandu() },
+      forma: 'huevo de ñandú', trama: 'cruces', lema: 'Cuidan la llanura abierta. Llegan antes que nadie.', icono: iconoNandu() },
   ];
   const reglas = window.Reglas.crear(D, Math.random);
   const { E, TODAS, META, MINIMO_REGIONES, RESTO_DESTRUIR, TURNO_CICLON, RONDA_SISMO_DESDE, MARGEN_SISMO, RONDAS_PACTO, ESPERA_PACTO, NIVELES,
@@ -137,14 +137,18 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       const mueve = a === E.humano && !E.iaJugando && paso.tope > 1 ? await elegirCuantos(t, paso.tope) : paso.mueve;
       concretar(o, t, mueve, previo);
     }
-    if (E.actual === E.humano || +$('#ritmo').value > 0) { mostrarTirada(E.ultimaTirada); efectoAtaque(E.ultimaTirada); }
+    if (E.actual === E.humano || +$('#ritmo').value > 0) { mostrarTirada(E.ultimaTirada, previo); efectoAtaque(E.ultimaTirada); }
     guardar();
     pintar();
   }
 
+  // lo que te anexaron desde tu último turno, para contártelo junto cuando te vuelve a tocar
+  const perdidas = [];
+  let rondaAnunciada = 0;
   // la anexión, una vez elegido cuántos ejércitos pasan
   function concretar(o, t, mueve, previo) {
     const a = E.actual;
+    if (previo === E.humano && a !== E.humano) perdidas.push(L[t].n);
     const r = anexar(o, t, mueve);
     E.pendiente = null;
     golpe();
@@ -203,6 +207,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
         : `Tiembla la tierra: es la última ronda. Al cerrarla gana quien tenga más localidades, si lleva ${MARGEN_SISMO} de ventaja; si no, hay réplica y se juega otra.`;
       anotar(E.aviso);
     }
+    rondaAnunciada = performance.now() + (r.ultima ? 6000 : 2600);
     anunciar(`Ronda ${E.ronda}${r.ultima ? ', la última' : ''}`, CARTAS[E.carta].nombre, CARTAS[E.carta].texto + (r.ultima ? ' ' + E.aviso : ''), r.ultima ? 6000 : 2600);
     mesa.soltarCarta(CARTAS[E.carta].nombre, CARTAS[E.carta].texto, 0);
     mesa.efecto(E.carta);
@@ -224,6 +229,13 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     if (E.actual === E.humano) {
       const bono = t.refuerzos - Math.max(3, Math.floor(cuenta(E.humano) / 2));
       avisar(`<b>+${t.refuerzos}</b> ejércitos de refuerzo${bono ? `, ${bono} por regiones completas` : ''}`);
+      if (E.turnos > 1) {
+        const texto = (perdidas.length ? `Mientras jugaban las otras Alianzas te anexaron ${perdidas.length === 1 ? 'una localidad' : perdidas.length + ' localidades'}: ${perdidas.join(', ')}.` : 'Mientras jugaban las otras Alianzas no te anexaron ninguna localidad.')
+          + ` Tenés ${cuenta(E.humano)} y recibís ${t.refuerzos} ejércitos.`;
+        setTimeout(() => anunciar(`Ronda ${E.ronda}`, 'Te toca', texto, 4200), Math.max(0, rondaAnunciada - performance.now()));
+        mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 700);
+      }
+      perdidas.length = 0;
     }
     if (t.canje) avisarCanje(E.actual, t.canje);
     guardar();
@@ -298,9 +310,13 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       let anexadas = 0, mejor;
       const N = nivel(), tomadas = [];
       for (let n = 0; !E.terminado && (mejor = iaElegirAtaque(a, N, n, anexadas)); n++) {
+        // con pausa, la cámara va a cada ataque ajeno y se queda lo que tarda en leerse la tirada: sin eso solo te enterabas por el texto
+        const sigue = a !== E.humano && +$('#ritmo').value > 0;
+        if (sigue) { mirarA(mejor, 450); await new Promise(r => setTimeout(r, 450)); }
         await atacar(...mejor); actualizar();
         if (E.ultimaTirada.conquista) { anexadas++; tomadas.push(L[mejor[1]].n); }
         await pausa();
+        if (sigue) await new Promise(r => setTimeout(r, +$('#ritmo').value * 1.6));
       }
       if (E.terminado) { E.iaJugando = false; mesa.pensar(a, false); actualizar(); return; }
       // el turno ajeno pasa rápido: al cerrar el ataque queda dicho qué se llevó
@@ -398,6 +414,26 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     return p;
   });
   const nuevoLienzo = () => { const c = document.createElement('canvas'); c.width = CW; c.height = CH; return c; };
+  // el punto de cada ejido más alejado de sus bordes: ahí van el nombre, la insignia y las piezas, para que no caigan
+  // sobre un límite ni encima de la vecina, como pasaba con la cabecera
+  const medida = document.createElement('canvas').getContext('2d');
+  const CENTROS = L.map((l, i) => {
+    const anillos = l.a.map(an => an.map(aPix)), pts = l.a.flat();
+    const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+    let mejor = l.p, lejos = -1;
+    for (let u = 1; u < 28; u++) for (let v = 1; v < 28; v++) {
+      const pt = [x0 + (x1 - x0) * u / 28, y0 + (y1 - y0) * v / 28], [px, py] = aPix(pt);
+      if (!medida.isPointInPath(caminos[i], px, py)) continue;
+      let d = Infinity;
+      for (const an of anillos) for (let k = 0; k < an.length; k++) {
+        const [ax, ay] = an[k], [cx, cy] = an[(k + 1) % an.length], dx = cx - ax, dy = cy - ay;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+        d = Math.min(d, Math.hypot(px - ax - t * dx, py - ay - t * dy));
+      }
+      if (d > lejos) { lejos = d; mejor = pt; }
+    }
+    return mejor;
+  });
 
   const base = nuevoLienzo(), bx = base.getContext('2d');
   bx.filter = 'saturate(0.55) brightness(0.8) contrast(1.08)';
@@ -422,8 +458,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     ex.drawImage(anillo, 0, 0);
   }
   ex.font = '600 17px "Vollkorn SC"'; ex.textAlign = 'center'; ex.lineJoin = 'round';
-  L.forEach(l => {
-    const [x, y] = aPix(l.p);
+  L.forEach((l, i) => {
+    const [x, y] = aPix(CENTROS[i]);
     ex.lineWidth = 4; ex.strokeStyle = '#1A140E'; ex.strokeText(l.n, x, y + 22);
     ex.fillStyle = '#F2ECDF'; ex.fillText(l.n, x, y + 22);
   });
@@ -535,11 +571,11 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     }
     return cacheNumeros.get(clave);
   }
-  const fichas = L.map(l => {
-    const x = lonAx(l.p[0]), z = latAz(l.p[1]);
+  const fichas = L.map((l, i) => {
+    const x = lonAx(CENTROS[i][0]), z = latAz(CENTROS[i][1]);
     const g = new THREE.Group(); g.position.set(x, alturaEn(x, z), z); g.scale.setScalar(1.5);
     // donde las localidades están pegadas (el este) la insignia y la pieza se achican hasta lo que hay de lugar, para que no se pisen
-    const cerca = Math.min(...L.filter(o => o !== l).map(o => Math.hypot(lonAx(o.p[0]) - x, latAz(o.p[1]) - z)));
+    const cerca = Math.min(...CENTROS.filter((_, k) => k !== i).map(c => Math.hypot(lonAx(c[0]) - x, latAz(c[1]) - z)));
     const chico = Math.max(0.55, Math.min(1, cerca / 11));
     const cartel = new THREE.Sprite(numero(-1, 0)); cartel.renderOrder = 2;
     g.add(cartel); escena.add(g);
@@ -718,6 +754,10 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     f.g.add(aro, flecha);
     return { aro, flecha };
   });
+  // lo que el tutorial señala en el mapa mientras explica cada etapa
+  const ejemplo = { aros: [], flechas: [] };
+  // con la carta y los pactos de este turno, si desde esa localidad tuya hay alguna vecina para atacar
+  const tieneBlanco = i => vec[i].some(t => E.dueno[t] !== E.humano && !enPacto(E.humano, E.dueno[t]) && (E.carta !== 'neblina' || E.dueno[t] === -1) && (E.carta !== 'rutas' || L[i].r === L[t].r));
   function marcar(ahora) {
     const libre = !E.terminado && E.actual === E.humano && !E.iaJugando && !E.rafaga && !E.lanzando && !E.enTutorial && E.turnos > 0;
     const mio = i => E.dueno[i] === E.humano;
@@ -733,8 +773,10 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     }
     const late = 1 + 0.14 * Math.sin(ahora / 260);
     marcas.forEach((m, i) => {
-      m.aro.visible = salen(i); m.flecha.visible = blanco(i);
+      m.aro.visible = salen(i) || ejemplo.aros.includes(i); m.flecha.visible = blanco(i) || ejemplo.flechas.includes(i);
       if (m.aro.visible) m.aro.scale.set(late * fichas[i].chico, 1, late * fichas[i].chico);
+      // al reforzar, el haz de luz queda solo en las que después van a poder atacar
+      m.aro.children[1].visible = !(libre && E.fase === 'refuerzos') || tieneBlanco(i);
       if (m.flecha.visible) { m.flecha.position.y = (opt('rol') ? 22 : 17) + Math.sin(ahora / 200 + i) * 1.6; m.flecha.rotation.y = ahora / 600; }
     });
   }
@@ -829,10 +871,11 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   }
 
   let giroDados = null, ocultarTirada = null;
-  function mostrarTirada(u) {
+  function mostrarTirada(u, previo) {
     const el = $('#tirada'), n = Math.min(u.A.length, u.B.length);
     const fila = (rotulo, vs, pierde) => `<div class="dados"><span class="rotulo">${rotulo}</span>${vs.map((v, k) => `<span class="dado" data-v="${v}"${pierde(v, k) ? ' data-pierde="1"' : ''}></span>`).join('')}</div>`;
-    el.innerHTML = `<p><b>${L[u.o].n}</b> ataca a <b>${L[u.t].n}</b></p>`
+    const de = d => d === E.humano ? 'vos' : nombreDe(d);
+    el.innerHTML = `<p><b>${L[u.o].n}</b> (${de(u.a)}) ataca a <b>${L[u.t].n}</b> (${de(previo)})</p>`
       + fila('Ataque', u.A, (v, k) => k < n && v <= u.B[k]) + fila('Defensa', u.B, (v, k) => k < n && v < u.A[k]) + '<p class="res"></p>';
     el.classList.remove('oculto');
     clearInterval(giroDados); clearTimeout(ocultarTirada);
@@ -1003,6 +1046,13 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const dir = camara.position.clone().sub(controles.target).normalize();
     mesa.moverCamara(centro.clone().addScaledVector(dir, Math.max(330, radio * 3.2)), centro, 600);
   }
+  // encuadra un grupo de localidades desde la dirección de la vista general
+  function mirarA(locs, dura) {
+    const lugares = locs.map(t => fichas[t].g.position);
+    const centro = lugares.reduce((c, p) => c.add(p), new THREE.Vector3()).divideScalar(lugares.length);
+    const radio = Math.max(...lugares.map(p => p.distanceTo(centro)));
+    mesa.moverCamara(centro.clone().addScaledVector(DIR_VISTA, Math.max(300, radio * 3.2)), centro, dura);
+  }
   $('#c-acercar').onclick = () => acercar(0.7);
   $('#c-alejar').onclick = () => acercar(1.4);
   $('#c-general').onclick = () => { encuadrar(); mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 600); };
@@ -1091,7 +1141,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     if ((E.lanzando || (E.rafaga && opt('dados'))) && !E.eligiendo) $('#lado').classList.add('oculto');
     $('#ronda').innerHTML = empezada ? `Ronda ${E.ronda}${E.ultima ? ', la última' : E.ronda >= RONDA_SISMO_DESDE - 2 ? ', se acerca el sismo' : ''}<span class="solo-tel">: ${CARTAS[E.carta].nombre}</span>` : 'Partida sin empezar';
     $('#turno-quien').textContent = empezada ? `Turno ${Math.max(1, E.turnos)}: ${ALIANZAS[a].corto}${a === E.humano ? ' (vos)' : ''}` : 'Turno';
-    $('#turno-fase').textContent = E.terminado ? 'Partida terminada' : !empezada ? '' : fases[E.fase] + (E.fase === 'refuerzos' ? `, ${E.porColocar} por ubicar` : '');
+    $('#turno-fase').textContent = E.terminado ? 'Partida terminada' : !empezada ? '' : (mio ? `Etapa ${['refuerzos', 'ataque', 'reagrupar'].indexOf(E.fase) + 1} de 3: ` : '') + fases[E.fase] + (E.fase === 'refuerzos' ? `, ${E.porColocar} por ubicar` : '');
     $('#marcador').innerHTML = TODAS.map(b => `<div class="ficha-hud${b === a && empezada && !E.terminado ? ' turno' : ''}${cuenta(b) ? '' : ' fuera'}">
         <img src="${ALIANZAS[b].icono}" alt=""><span>${siluetaSvg(b)}${ALIANZAS[b].corto}${b === E.humano && empezada ? ' <span class="vos">(vos)</span>' : E.nombres[b] ? `<span class="quien">, ${E.nombres[b]}</span>` : ''}${b === a && empezada && !E.terminado ? ', juega' : ''}</span>
         <small>${cuenta(b)} loc., ${ejercitos(b)} ej., ${E.mano[b].length} tarj.</small></div>`).join('')
@@ -1107,13 +1157,13 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     else if (E.lanzando && !E.rafaga) acc = '<p>Arrastrá sobre la bandeja y soltá para tirar los dados. Con la barra espaciadora se tiran solos.</p>';
     else if (E.rafaga) acc = `<p>Atacando ${L[E.ultimaTirada.t].n} hasta anexarla o quedarte con un ejército.</p>`;
     else if (E.fase === 'refuerzos') {
-      acc = `<p>Tenés <b>${E.porColocar}</b> ejércitos para ubicar. Tocá una localidad tuya (las marca un aro de luz) para sumarle ejércitos.</p>${filaDeA()}
+      acc = `<p>Tenés <b>${E.porColocar}</b> ejércitos para ubicar. Tocá una localidad tuya (las marca un aro de luz) para sumarle ejércitos. Las que además tienen un haz de luz van a poder atacar en este turno${E.carta === 'neblina' ? ': con la carta Neblina solo se ataca a localidades autónomas' : E.carta === 'rutas' ? ': con Rutas cortadas solo se ataca dentro de la misma región' : ''}.</p>${filaDeA()}
         <div class="botones"><button class="principal" id="b-fase" ${E.porColocar ? 'disabled' : ''}>Pasar al ataque</button><button id="b-deshacer" ${E.puestos.length ? '' : 'disabled'}>Deshacer el último</button><button id="b-ia">Que la IA juegue mi turno</button></div>`;
     } else if (E.fase === 'ataque') {
       const bl = blancos();
       acc = E.sel < 0
         ? '<p>Tocá una localidad tuya marcada con un aro de luz y después la que querés atacar, marcada con una flecha.</p>'
-        : `<p>Desde <b>${L[E.sel].n}</b> (${E.tropas[E.sel]}) podés atacar a:</p><div class="blancos">${bl.map(t => `<button data-t="${t}">${L[t].n} (${E.tropas[t]}, ${nombreDe(E.dueno[t])})</button>`).join('') || '<p>ninguna, por la carta, un pacto o porque no hay vecinas ajenas.</p>'}</div>`;
+        : `<p>Desde <b>${L[E.sel].n}</b> (${E.tropas[E.sel]}) podés atacar a:</p><div class="blancos">${bl.map(t => `<button data-t="${t}">${L[t].n} (${E.tropas[t]}, ${nombreDe(E.dueno[t])})</button>`).join('') || `<p>ninguna: ${E.carta === 'neblina' && vec[E.sel].some(t => E.dueno[t] !== a) ? 'con la carta Neblina solo se ataca a localidades autónomas y esta no limita con ninguna' : E.carta === 'rutas' && vec[E.sel].some(t => E.dueno[t] !== a) ? 'con Rutas cortadas solo se ataca dentro de la misma región' : 'no tiene vecinas ajenas fuera de pacto'}. Elegí otra de las marcadas con aro.</p>`}</div>`;
       const u = E.ultimaTirada;
       if (E.sel >= 0 && u && u.o === E.sel && puedeAtacar(u.o, u.t))
         acc += `<div class="botones"><button id="b-hasta">Seguir atacando ${L[u.t].n} hasta anexarla</button></div>`;
@@ -1124,7 +1174,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
         : `<p>Desde <b>${L[E.sel].n}</b> podés mover ${E.disp[E.sel]} a:</p><div class="blancos">${blancos().map(t => `<button data-t="${t}">${L[t].n} (${E.tropas[t]})</button>`).join('') || '<p>ninguna.</p>'}</div>`;
       acc += filaDeA() + `<div class="botones"><button class="principal" id="b-fase">Terminar el turno</button><button id="b-volver" ${E.pases.length ? '' : 'disabled'}>Deshacer el último</button></div>`;
     }
-    $('#acciones').innerHTML = '<h2>Qué hacer</h2>' + acc;
+    const etapa = ['refuerzos', 'ataque', 'reagrupar'].indexOf(E.fase) + 1;
+    $('#acciones').innerHTML = (mio && empezada && !E.enTutorial ? `<h2>Tu turno, etapa ${etapa} de 3: ${fases[E.fase]}</h2>` : '<h2>Qué hacer</h2>') + acc;
     const bf = $('#b-fase'); if (bf) bf.onclick = () => { sonar('aceptar'); pasarFase(); };
     const bd = $('#b-deshacer'); if (bd) bd.onclick = () => { const [i, n] = E.puestos.pop(); E.tropas[i] -= n; E.porColocar += n; toc(1); guardar(); actualizar(); };
     const bv = $('#b-volver'); if (bv) bv.onclick = () => { const [o, t, n] = E.pases.pop(); E.tropas[o] += n; E.tropas[t] -= n; E.disp[o] += n; toc(1); guardar(); actualizar(); };
@@ -1167,31 +1218,52 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   $('#b-menu').onclick = () => { $('#menu').classList.toggle('oculto'); actualizar(); };
   $('#b-mesa').onclick = () => { $('#app').classList.toggle('mesa-abierta'); actualizar(); };
   $('#b-seguir').onclick = () => $('#menu').classList.add('oculto');
-  $('#b-tutorial').onclick = () => { $('#menu').classList.add('oculto'); tutorial(() => {}); };
+  $('#b-tutorial').onclick = () => { $('#menu').classList.add('oculto'); if (cuenta(E.humano)) tutorial(() => {}); };
 
-  // ---------- tutorial: recorre la pantalla marcando cada parte ----------
-  const PASOS = [
-    ['#abajo', 'Tu objetivo y la mesa de cartas', `La carta que dice "Lo ves solo vos" es tu objetivo secreto: ganás si lo cumplís o si llegás a ${META} localidades. Desde la ronda ${RONDA_SISMO_DESDE - 1} puede temblar la tierra: esa ronda pasa a ser la última y al cerrarla gana quien tenga más localidades, si lleva ${MARGEN_SISMO} de ventaja; si no, se juega otra. A la izquierda, la carta de la ronda cambia las reglas; a la derecha están tus tarjetas y los pactos.`],
-    ['#acciones', 'Refuerzos', 'Al empezar tu turno recibís ejércitos: la mitad de tus localidades, como mínimo 3, más el bono de cada región completa. Tocá tus localidades en el mapa para ubicarlos, de a uno, de a cinco o todos juntos. Este cuadro siempre dice qué hacer, y debajo la crónica cuenta lo que pasa.'],
-    ['#acciones', 'Atacar', 'Tocá una localidad tuya con 2 ejércitos o más y después una vecina. Arrastrá y soltá los dados en la bandeja: se comparan de mayor a menor y el empate lo gana quien defiende. Si la dejás sin ejércitos la anexás, elegís cuántos pasan y al terminar sacás una tarjeta.'],
-    ['#hud', 'Reagrupar y el resto', 'Después del ataque pasás ejércitos entre localidades tuyas vecinas y terminás el turno. En esta barra está cada Alianza con sus localidades, ejércitos y tarjetas; "juega" marca de quién es el turno. En el menú están las opciones, las regiones con sus bonos y este tutorial otra vez.'],
-  ];
+  // ---------- tutorial: explica las tres etapas del turno sobre tus propias localidades ----------
+  // cada paso: qué parte de la pantalla marca, título, texto y qué muestra el mapa (aros, flechas y a dónde va la cámara)
+  function pasosTutorial() {
+    const a = E.humano, mias = L.map((_, i) => i).filter(i => E.dueno[i] === a);
+    const ajenas = i => vec[i].filter(t => E.dueno[t] !== a), propias = i => vec[i].filter(t => E.dueno[t] === a);
+    // el ejemplo es una localidad tuya con vecinas ajenas para atacar y, si se puede, una vecina tuya para reagrupar
+    const base = [...mias].sort((x, y) => (propias(y).length > 0) - (propias(x).length > 0) || ajenas(y).length - ajenas(x).length)[0];
+    const al = ALIANZAS[a];
+    return [
+      ['#marcador', `Sos los ${al.nombre}`, `${al.lema} En el mapa tus localidades llevan un ${NOMBRE_SILUETA[a]} con el número de ejércitos que tienen; cada Alianza tiene su figura y arriba está la de todas. Las de hexágono gris son autónomas.`,
+        { aros: mias, flechas: [], mira: null }],
+      ['#mano', 'Tu encargo', `${textoObjetivo(a)} Lo ves solo vos. También ganás si llegás a ${META} localidades.`,
+        { aros: [], flechas: [], mira: null }],
+      ['#acciones', 'Etapa 1 de 3: refuerzos', `Cada turno recibís ejércitos: la mitad de tus localidades, como mínimo 3. Los ubicás tocando localidades tuyas, por ejemplo ${L[base].n}, que está marcada con el aro. Conviene reforzar las que limitan con otras Alianzas.`,
+        { aros: [base], flechas: [], mira: [base] }],
+      ['#acciones', 'Etapa 2 de 3: ataque', `Desde una localidad tuya con 2 ejércitos o más atacás a una vecina ajena: las flechas marcan las que limitan con ${L[base].n}. Se tiran dados, se comparan de mayor a menor y el empate es de quien defiende. Si la vecina queda sin ejércitos, la anexás.`,
+        { aros: [base], flechas: ajenas(base), mira: [base, ...ajenas(base)] }],
+      ['#acciones', 'Etapa 3 de 3: reagrupar', 'Pasás ejércitos entre localidades tuyas vecinas y terminás el turno. Si anexaste alguna, sacás una tarjeta: tres iguales o tres distintas se canjean por ejércitos.',
+        { aros: [base], flechas: propias(base), mira: [base, ...propias(base)] }],
+      ['#carta', 'La carta de la ronda', `Cada ronda sale una carta que cambia una regla para todas las Alianzas; esta es ${CARTAS[E.carta].nombre}. Desde la ronda ${RONDA_SISMO_DESDE - 1} puede temblar la tierra y esa ronda pasa a ser la última. Durante la partida, el cuadro de la derecha dice siempre en qué etapa estás y qué hacer.`,
+        { aros: [], flechas: [], mira: null }],
+    ];
+  }
   function tutorial(alTerminar) {
     const el = $('#tutorial');
     let k = 0;
+    const PASOS = pasosTutorial();
     E.enTutorial = true;
     // en el teléfono la mesa de cartas arranca cerrada: el tutorial la abre para mostrarla
     $('#app').classList.add('mesa-abierta');
     const cerrar = () => {
       $('#app').classList.remove('mesa-abierta');
       document.querySelectorAll('.foco').forEach(f => f.classList.remove('foco'));
+      ejemplo.aros = []; ejemplo.flechas = [];
+      mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 600);
       el.classList.add('oculto'); E.enTutorial = false; actualizar(); alTerminar();
     };
     const mostrar = () => {
       actualizar();
       document.querySelectorAll('.foco').forEach(f => f.classList.remove('foco'));
-      const [sel, titulo, texto] = PASOS[k], f = $(sel);
+      const [sel, titulo, texto, mapa] = PASOS[k], f = $(sel);
       f.classList.add('foco');
+      ejemplo.aros = mapa.aros; ejemplo.flechas = mapa.flechas;
+      if (mapa.mira) mirarA(mapa.mira, 700); else mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), 700);
       el.innerHTML = `<p class="paso">Paso ${k + 1} de ${PASOS.length}</p><h2>${titulo}</h2><p>${texto}</p>
         <div class="botones"><button class="principal" id="t-sig">${k === PASOS.length - 1 ? 'Empezar a jugar' : 'Siguiente'}</button>${k ? '<button id="t-ant">Anterior</button>' : ''}<button id="t-saltar">Saltar el tutorial</button></div>`;
       el.classList.remove('oculto');
@@ -1253,7 +1325,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     { nombre: 'Ramón', alto: 1.06, piel: '#9C6B48', pelo: '#1E1610', cara: 'bigote', cuello: 'panuelo', panuelo: '#7A1F1F', utileria: 'mate', puno: 'liso', accesorio: 'anillo' },
     { nombre: 'Hugo', alto: 0.97, anteojos: true, piel: '#C99B76', pelo: '#BDB6AA', cara: 'barba', cuello: 'poncho', poncho: '#6E2A2A', utileria: 'cuaderno', puno: 'liso', accesorio: 'reloj' },
     { nombre: 'Nélida', mujer: true, aros: true, alto: 0.94, piel: '#E8C4A0', pelo: '#8A6A45', peinado: 'trenza', cuello: 'poncho', poncho: '#4A3A2A', utileria: 'cuaderno', puno: 'arremangada', accesorio: 'pulsera' }];
-  $('#eleccion').innerHTML = ALIANZAS.map((al, a) => `<button data-a="${a}"><img src="${al.icono}" alt=""><span>${al.nombre}<small>Ficha: ${al.forma}. Trama: ${al.trama}. Insignia: ${NOMBRE_SILUETA[a]}.</small></span></button>`).join('');
+  $('#eleccion').innerHTML = ALIANZAS.map((al, a) => `<button data-a="${a}"><img src="${al.icono}" alt=""><span>${al.nombre}<small>${al.lema}</small><small>En el mapa: ${NOMBRE_SILUETA[a]} con trama de ${al.trama}.</small></span></button>`).join('');
+  $('#inicio > p').textContent = `Las 80 localidades cabecera de La Pampa, con su ejido real. Cuatro Alianzas de guardianes se disputan la provincia sobre la mesa: cada una cuida algo que no quiere perder y recibe un encargo secreto. Arrancan con 15 localidades sorteadas; las otras 20 son autónomas y no responden a nadie. Gana quien cumple su encargo o llega a ${META} localidades.`;
   document.querySelectorAll('#eleccion button').forEach(b => {
     b.onclick = () => {
       sonar('aceptar');
