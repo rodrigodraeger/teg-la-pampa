@@ -171,17 +171,26 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   // la mesa termina 58 más allá del borde norte del tablero: la pila queda adentro
   const PILA = V(borde.x0 + ancho * 0.22, Y, borde.z0 - 30);
   const cartas = [];
-  function caraCarta(nombre, texto) {
+  function caraCarta({ nombre, texto, dibujo }) {
     const c = document.createElement('canvas'); c.width = 360; c.height = 500;
     const g = c.getContext('2d');
-    g.fillStyle = '#2B2219'; g.fillRect(0, 0, 360, 500);
-    g.strokeStyle = '#A9C46C'; g.lineWidth = 6; g.strokeRect(14, 14, 332, 472);
-    g.fillStyle = '#A9C46C'; g.font = '600 26px "Vollkorn SC"'; g.textAlign = 'center';
-    g.fillText('Carta de situación', 180, 66);
-    g.fillStyle = '#EFE7D6'; g.font = '700 40px "Vollkorn SC"';
-    renglones(g, nombre, 300, 2).forEach((r, k) => g.fillText(r, 180, 150 + k * 46));
-    g.font = '400 28px "Vollkorn SC"'; g.fillStyle = '#CDBFA6';
-    renglones(g, texto, 290, 7).forEach((r, k) => g.fillText(r, 180, 270 + k * 34));
+    g.fillStyle = '#EFE7D6'; g.fillRect(0, 0, 360, 500);
+    g.strokeStyle = '#1A140E'; g.lineWidth = 5; g.strokeRect(12, 12, 336, 476);
+    g.lineWidth = 1.5; g.strokeRect(21, 21, 318, 458);
+    g.fillStyle = '#5C4A36'; g.font = '600 24px "Vollkorn SC"'; g.textAlign = 'center';
+    g.fillText('Carta de situación', 180, 60);
+    g.save(); g.translate(30, 78); g.scale(3, 3); g.lineCap = g.lineJoin = 'round';
+    for (const [m, d] of dibujo) {
+      const p = new Path2D(d);
+      if (m === 'f') { g.fillStyle = '#1A140E'; g.fill(p); }
+      else { g.strokeStyle = m === 'p' ? '#EFE7D6' : '#1A140E'; g.lineWidth = m === 'p' ? 3 : 1.6; g.stroke(p); }
+    }
+    g.restore();
+    g.fillStyle = '#1A140E'; g.font = '700 38px "Vollkorn SC"';
+    const titulo = renglones(g, nombre, 300, 2);
+    titulo.forEach((r, k) => g.fillText(r, 180, 262 + k * 42));
+    g.font = '400 25px "Vollkorn SC"';
+    renglones(g, texto, 290, 5).forEach((r, k) => g.fillText(r, 180, 262 + titulo.length * 42 + 6 + k * 31));
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }
@@ -196,8 +205,11 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     const g = c.getContext('2d');
     g.fillStyle = '#5C4A36'; g.fillRect(0, 0, 180, 250);
     g.strokeStyle = '#2B2219'; g.lineWidth = 3;
-    for (let k = -250; k < 250; k += 14) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 250, 250); g.stroke(); }
-    g.fillStyle = '#EFE7D6'; g.font = '700 24px "Vollkorn SC"'; g.textAlign = 'center'; g.fillText('TEG La Pampa', 90, 132);
+    // rombos como el dorso de un naipe, con el nombre en un recuadro
+    for (let k = -250; k < 250; k += 14) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 250, 250); g.moveTo(k + 250, 0); g.lineTo(k, 250); g.stroke(); }
+    g.strokeStyle = '#EFE7D6'; g.lineWidth = 4; g.strokeRect(8, 8, 164, 234);
+    g.fillStyle = '#2B2219'; g.fillRect(12, 106, 156, 38); g.lineWidth = 1.5; g.strokeRect(12, 106, 156, 38);
+    g.fillStyle = '#EFE7D6'; g.font = '700 22px "Vollkorn SC"'; g.textAlign = 'center'; g.fillText('TEG La Pampa', 90, 132);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 });
   })();
@@ -205,8 +217,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   const CW = 36, CL = 50;
   const geoCarta = new THREE.BoxGeometry(CW, 0.8, CL);
 
-  function soltarCarta(nombre, texto, quien) {
-    const malla = new THREE.Mesh(geoCarta, [canto, canto, new THREE.MeshStandardMaterial({ map: caraCarta(nombre, texto), roughness: 0.8 }), dorso, canto, canto]);
+  function soltarCarta(carta, quien) {
+    const malla = new THREE.Mesh(geoCarta, [canto, canto, new THREE.MeshStandardMaterial({ map: caraCarta(carta), roughness: 0.8 }), dorso, canto, canto]);
     const cuerpo = new CANNON.Body({ mass: 0.4, material: matPieza, shape: new CANNON.Box(new CANNON.Vec3(CW / 2, 0.4, CL / 2)), linearDamping: 0.35, angularDamping: 0.4 });
     const desde = PILA.clone().add(V((Math.random() - 0.5) * 20, 90, (Math.random() - 0.5) * 16));
     cuerpo.position.set(desde.x, desde.y, desde.z);

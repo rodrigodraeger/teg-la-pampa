@@ -31,12 +31,25 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     vec, REG, regionDe, mezclar, cuenta, ejercitos, valorCanje, trio, clavePacto, enPacto, puedeProponer,
     repartir, sortearPrimero, puedeAtacar, tirar, dadosDeAtaque, resolverDados, anexar, iaColocar, iaElegirAtaque, iaReagrupar } = reglas;
   const AUTONOMA = { nombre: 'Libre', color: '#9A8F80', forma: 'mojón' };
+  // lámina de cada carta en un cuadro de 100 x 44: 'f' relleno de tinta, 's' línea de tinta, 'p' línea de papel que tapa.
+  // Son trazos de path para que sirvan igual en el naipe (svg) y en la carta que cae a la mesa (Path2D).
+  const disco = (x, y, r) => `M${x + r} ${y}a${r} ${r} 0 1 1 ${-2 * r} 0a${r} ${r} 0 1 1 ${2 * r} 0z`;
   const CARTAS = {
-    neblina: { nombre: 'Neblina', texto: 'No se ve a dos pasos: solo se puede atacar a localidades libres.' },
-    viento: { nombre: 'Viento patagónico', texto: 'El viento empuja de atrás: quien ataca tira un dado más.' },
-    cenizas: { nombre: 'Cenizas del volcán', texto: 'Llueve ceniza y cuesta avanzar: quien defiende tira un dado más.' },
-    rutas: { nombre: 'Rutas cortadas', texto: 'Nadie puede salir de su región: solo se ataca dentro de la misma región.' },
-    calma: { nombre: 'Cielo despejado', texto: 'Día tranquilo: esta ronda no cambia ninguna regla.' },
+    neblina: { nombre: 'Neblina', texto: 'No se ve a dos pasos: solo se puede atacar a localidades libres.', dibujo: [
+      ['f', 'M48 36V24h3v12zM34 25c1-8 7-12 16-12s15 4 16 12c-5 2-10 3-16 3s-11-1-16-3z'], ['s', 'M4 36H96'],
+      ['p', 'M12 19H72M28 30H90'], ['s', 'M12 19H30M68 19H90M10 30H36M62 30H92M22 9H62M70 12H84M8 25H26M76 25H94']] },
+    viento: { nombre: 'Viento patagónico', texto: 'El viento empuja de atrás: quien ataca tira un dado más.', dibujo: [
+      ['s', 'M4 36H96M21 36L27 15L33 36M23 29h8M27 14V3M27 14H38M27 14L35 6M27 14L19 6M27 14H16'], ['f', disco(27, 14, 2)],
+      ['s', 'M44 11C58 5 72 17 96 9M42 20C60 14 74 26 94 19M48 29C62 24 78 33 96 28M52 36l5-5M63 36l5-5M74 36l5-5M85 36l5-5M8 36l5-5']] },
+    cenizas: { nombre: 'Cenizas del volcán', texto: 'Llueve ceniza y cuesta avanzar: quien defiende tira un dado más.', dibujo: [
+      ['f', 'M6 36L29 15l4 3 5-3 22 21zM27 11c-3-4 3-8 7-5 3-4 11-2 10 3 5 0 6 6 0 6H29c-3 0-4-2-2-4z'], ['s', 'M4 36H96'],
+      ['f', [[58, 7], [69, 14], [80, 6], [90, 15], [64, 24], [76, 26], [91, 28], [54, 17], [84, 21]].map(([x, y]) => disco(x, y, 1.4)).join('')]] },
+    rutas: { nombre: 'Rutas cortadas', texto: 'Nadie puede salir de su región: solo se ataca dentro de la misma región.', dibujo: [
+      ['s', 'M4 18H96M36 44L47 18M64 44L53 18M50 21v2M50 37v6'], ['f', 'M24 20h3v18h-3zM73 20h3v18h-3z'],
+      ['p', 'M27 25H73M27 34H73'], ['s', 'M27 25H73M27 34H73M27 34L73 25']] },
+    calma: { nombre: 'Cielo despejado', texto: 'Día tranquilo: esta ronda no cambia ninguna regla.', dibujo: [
+      ['f', disco(46, 17, 7) + 'M77 36v-7h2v7zM70 30c1-5 4-7 8-7s7 2 8 7c-3 1-5 2-8 2s-5-1-8-2z'],
+      ['s', 'M4 36H96M46 3v4M46 27v4M32 17h4M56 17h4M36 7l3 3M53 24l3 3M56 7l-3 3M39 24l-3 3M12 40H40M56 40H90']] },
   };
 
   const $ = s => document.querySelector(s);
@@ -211,7 +224,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     }
     rondaAnunciada = performance.now() + (r.ultima ? 6000 : 2600);
     anunciar(`Ronda ${E.ronda}${r.ultima ? ', la última' : ''}`, CARTAS[E.carta].nombre, CARTAS[E.carta].texto + (r.ultima ? ' ' + E.aviso : ''), r.ultima ? 6000 : 2600);
-    mesa.soltarCarta(CARTAS[E.carta].nombre, CARTAS[E.carta].texto, 0);
+    mesa.soltarCarta(CARTAS[E.carta], 0);
     mesa.efecto(E.carta);
   }
 
@@ -1166,7 +1179,14 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     tranquera: '<path d="M5 12v24M35 12v24M5 16h30M5 24h30M5 32h30M5 32L35 16"/>',
     'comodín': '<circle cx="20" cy="20" r="13"/><path d="M20 7v26M7 20h26"/>',
   };
-  const simbolo = s => `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${DIBUJO[s]}</svg>`;
+  // la provincia y cada ejido se definen una vez; los naipes los citan con <use>
+  const enMapa = ([lon, lat]) => `${Math.round((lon - T.W) * 79.7)} ${Math.round((T.N - lat) * 100)}`;
+  const trazoEjido = l => l.a.map(an => 'M' + an.map(enMapa).join('L') + 'z').join('');
+  document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><path id="prov" d="${L.map(trazoEjido).join('')}"/>${L.map((l, i) => `<path id="ej-${i}" d="${trazoEjido(l)}"/>`).join('')}</defs></svg>`);
+  // mapa chico con esas localidades en tinta; una sola lleva además un aro, porque las del este son un punto
+  const mapa = locs => `<svg class="mapa" viewBox="-50 -50 506 547" aria-hidden="true"><use href="#prov" fill="#CDBFA6"/>${locs.map(i => `<use href="#ej-${i}" fill="#1A140E"/>`).join('')}${locs.length === 1 ? `<circle cx="${enMapa(L[locs[0]].p).replace(' ', '" cy="')}" r="46" fill="none" stroke="#1A140E" stroke-width="9"/>` : ''}</svg>`;
+  const lamina = d => `<svg class="lamina" viewBox="0 0 100 44" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d.map(([m, t]) => m === 'f' ? `<path d="${t}" fill="#1A140E"/>` : `<path d="${t}" stroke="${m === 'p' ? '#EFE7D6' : '#1A140E'}" stroke-width="${m === 'p' ? 3 : 1.6}"/>`).join('')}</svg>`;
+  const simbolo = s => `<svg class="sim" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${DIBUJO[s]}</svg>`;
   function objetivoCorto(a) {
     const o = E.objetivos[a];
     return o.tipo === 'destruir' ? `Dejar a los ${ALIANZAS[o.blanco].corto} con ${RESTO_DESTRUIR} localidades o menos` : `Completar ${o.regs[0]} y ${o.regs[1]}, con ${MINIMO_REGIONES} localidades`;
@@ -1224,14 +1244,14 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     document.querySelectorAll('[data-de-a]').forEach(b => { b.onclick = () => { deA = +b.dataset.deA; actualizar(); }; });
     document.querySelectorAll('#acciones [data-t]').forEach(b => { b.onclick = ev => tocar(+b.dataset.t, ev.shiftKey); });
 
-    $('#carta').innerHTML = `<div class="naipe ancha"><span class="tipo">Ronda ${E.ronda}</span><b>${CARTAS[E.carta].nombre}</b><small>${CARTAS[E.carta].texto}</small>${E.aviso ? `<small class="marca">${E.aviso}</small>` : ''}</div>`;
+    $('#carta').innerHTML = `<div class="naipe ancha"><span class="tipo">Ronda ${E.ronda}</span>${lamina(CARTAS[E.carta].dibujo)}<b>${CARTAS[E.carta].nombre}</b><small>${CARTAS[E.carta].texto}</small>${E.aviso ? `<small class="marca">${E.aviso}</small>` : ''}</div>`;
 
     const libre = mio && !E.iaJugando && !E.lanzando && !E.rafaga && !E.enTutorial;
     const mano = E.mano[E.humano];
     const valor = valorCanje(E.canjes[E.humano]);
     const puedeCanjear = libre && E.fase === 'refuerzos' && trio(mano);
-    $('#mano').innerHTML = (empezada ? `<div class="naipe ancha objetivo" role="button" tabindex="0" title="${textoObjetivo(E.humano)}"><span class="tipo">Misión secreta</span><b>${objetivoCorto(E.humano)}</b><small>O llegar a ${META} localidades.</small><span class="marca">Lo ves solo vos. Tocá para verla en el mapa</span></div>` : '')
-      + (mano.length ? mano.map(c => `<div class="naipe"><span class="tipo">Tarjeta de localidad</span>${simbolo(c.simbolo)}<b>${c.loc < 0 ? 'Comodín' : L[c.loc].n}</b><small>${c.simbolo}</small>${c.loc >= 0 && E.dueno[c.loc] === E.humano ? '<span class="marca">Tuya</span>' : ''}</div>`).join('')
+    $('#mano').innerHTML = (empezada ? `<div class="naipe ancha objetivo" role="button" tabindex="0" title="${textoObjetivo(E.humano)}"><span class="tipo">Misión secreta</span>${mapa(locsObjetivo(E.humano))}<b>${objetivoCorto(E.humano)}</b><small>O llegar a ${META} localidades.</small><span class="marca">Lo ves solo vos. Tocá para verla en el mapa</span></div>` : '')
+      + (mano.length ? mano.map(c => `<div class="naipe${c.loc < 0 ? ' comodin' : ''}"><span class="tipo">${simbolo(c.simbolo)}${c.simbolo}</span>${c.loc < 0 ? simbolo(c.simbolo) : mapa([c.loc])}<b>${c.loc < 0 ? 'Comodín' : L[c.loc].n}</b><small>${c.loc < 0 ? 'Vale por cualquiera' : L[c.loc].r + (E.dueno[c.loc] === E.humano ? ', <span class="marca">tuya</span>' : '')}</small></div>`).join('')
         : '<div class="naipe vacia"><small>Sin tarjetas. Conquistá una localidad en tu turno para sacar una.</small></div>')
       + `<div class="grupo tabla-oscura" style="width:150px; padding:7px 8px"><small>${mano.length} de 5. Tres iguales o tres distintas valen ${valor} ejércitos.</small>${puedeCanjear ? `<button class="principal" id="b-canje">Canjear por ${valor}</button>` : ''}</div>`;
     const ob = $('#mano .objetivo');
@@ -1412,7 +1432,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       Object.assign(E, guardada, { propuesto: new Set(guardada.propuesto), sel: -1, iaJugando: false, lanzando: false, rafaga: false, eligiendo: false, enTutorial: false });
       $('#inicio').classList.add('oculto');
       sentar();
-      mesa.soltarCarta(CARTAS[E.carta].nombre, CARTAS[E.carta].texto, 0);
+      mesa.soltarCarta(CARTAS[E.carta], 0);
       mesa.efecto(E.carta);
       // quedó una anexión sin cerrar: pasan los ejércitos que pasarían sin elegir
       if (E.pendiente) { const { o, t, mueve } = E.pendiente; concretar(o, t, mueve, E.dueno[t]); guardar(); }
