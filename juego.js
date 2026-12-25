@@ -1001,8 +1001,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   // al girar el teléfono o cambiar el ancho de la ventana se vuelve a la vista general, salvo con los dados en la bandeja
   let anchoPrevio = innerWidth;
   addEventListener('resize', () => {
-    marcada = -1; redimensionar(); actualizar();
-    if (innerWidth !== anchoPrevio && controles.enabled) verTodo(300); else encuadrar();
+    marcada = -1; redimensionar(); actualizar(); encuadrar();
+    if (innerWidth !== anchoPrevio && !mesa.girarBandeja(VISTA)) verTodo(300);
     anchoPrevio = innerWidth;
   });
   redimensionar();
@@ -1405,7 +1405,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
         { aros: locsObjetivo(a), flechas: [], mira: locsObjetivo(a) }],
       [null, 'Etapa 1 de 3: refuerzos', `Cada turno recibís ejércitos nuevos: uno cada dos localidades que tengas, y nunca menos de 3. Los ubicás tocando localidades tuyas, por ejemplo ${L[base].n}, que está marcada con el aro. Conviene reforzar las que limitan con otras Alianzas.`,
         { aros: [base], flechas: [], mira: [base] }],
-      [null, 'Etapa 2 de 3: ataque', `Desde una localidad tuya con 2 ejércitos o más atacás a una vecina ajena: las flechas marcan las que limitan con ${L[base].n}. Se tiran dados y se comparan de a pares: el más alto del ataque contra el más alto de la defensa, después el segundo contra el segundo. En cada par, quien sacó menos pierde un ejército; si empatan, pierde quien ataca. Si la vecina queda sin ejércitos, la conquistás.`,
+      [null, 'Etapa 2 de 3: ataque', `Desde una localidad tuya con 2 ejércitos o más atacás a una vecina ajena: las flechas marcan las de ${L[base].n}. Se tiran los dados y se comparan de a pares, de mayor a menor: quien sacó menos pierde un ejército y, si empatan, pierde quien ataca. Si la vecina queda sin ejércitos, la conquistás.`,
         { aros: [base], flechas: ajenas(base), mira: [base, ...ajenas(base)] }],
       [null, 'Etapa 3 de 3: reagrupar', 'Pasás ejércitos entre localidades tuyas vecinas y terminás el turno. Si conquistaste alguna, sacás una tarjeta: tres iguales o tres distintas se canjean por ejércitos.',
         { aros: [base], flechas: propias(base), mira: [base, ...propias(base)] }],

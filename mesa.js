@@ -90,16 +90,26 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
 
   const aviso = document.getElementById('aviso-dados');
   const esperar = ms => new Promise(r => setTimeout(r, ms));
-  let mano = null;
+  let mano = null, vuelta = null;
+  function verBandeja(dura) {
+    // en una pantalla angosta la cámara se aleja hasta que la bandeja entra de lado a lado
+    const lejos = Math.max(1, 215 / (2 * Math.tan(camara.fov * Math.PI / 360) * camara.aspect * 204));
+    return moverCamara(V(-10, 165, 120).multiplyScalar(lejos).add(V(BAN.x, Y, BAN.z)), V(BAN.x, Y, BAN.z), dura);
+  }
+  // si se gira el teléfono con los dados en la mano se reencuadra la bandeja, y al terminar la cámara vuelve a la vista nueva
+  function girarBandeja(vista) {
+    if (!vuelta) return false;
+    vuelta = { pos: vista.pos.clone(), mira: vista.mira.clone() };
+    verBandeja(200);
+    return true;
+  }
 
   // tira nA dados de ataque y nB de defensa; con manual, el ataque se suelta arrastrando el puntero
   async function tirarDados(nA, nB, { manual, quien, defiende, rotulo, alLeer }) {
     limpiarDados();
-    const guardado = { pos: camara.position.clone(), mira: controles.target.clone() };
+    vuelta = { pos: camara.position.clone(), mira: controles.target.clone() };
     controles.enabled = false;
-    // en una pantalla angosta la cámara se aleja hasta que la bandeja entra de lado a lado
-    const lejos = Math.max(1, 215 / (2 * Math.tan(camara.fov * Math.PI / 360) * camara.aspect * 204));
-    await moverCamara(V(-10, 165, 120).multiplyScalar(lejos).add(V(BAN.x, Y, BAN.z)), V(BAN.x, Y, BAN.z), 450);
+    await verBandeja(450);
     const A = Array.from({ length: nA }, () => nuevoDado(true)), B = Array.from({ length: nB }, () => nuevoDado(false));
     const mios = defiende ? B : A, ajenos = defiende ? A : B;
     const altura = Y + 38;
@@ -166,7 +176,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     alLeer(res);
     await esperar(500);
     aviso.classList.add('oculto');
-    await moverCamara(guardado.pos, guardado.mira, 400);
+    const { pos, mira } = vuelta;
+    vuelta = null;
+    await moverCamara(pos, mira, 400);
     controles.enabled = true;
     return res;
   }
@@ -923,7 +935,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   }
 
   return {
-    paso, tirarDados, soltarCarta, efecto, tocar, crearBrazo, sumarBrazo, moverCamara,
+    paso, tirarDados, girarBandeja, soltarCarta, efecto, tocar, crearBrazo, sumarBrazo, moverCamara,
     gesto(a, tipo, ms = 2500) { const B = brazos.find(x => x.a === a); if (B) B.persona.gesto(tipo, ms); },
     pensar(a, si) { const B = brazos.find(x => x.a === a); if (B) B.persona.pensando = si; },
     get viento() { return viento; },
