@@ -113,6 +113,8 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   }
   const nombreDe = d => d < 0 ? 'libre' : ALIANZAS[d].corto;
   const anotar = (t, a = -1) => { E.registro.unshift({ t, a }); E.registro.length = Math.min(E.registro.length, 40); };
+  // en un cartel que dura segundos entran pocos nombres: la lista completa queda en la crónica
+  const algunas = v => v.length > 4 ? `${v.slice(0, 3).join(', ')} y ${v.length - 3} más` : v.join(', ');
   function avisar(texto) {
     const cont = $('#avisos'), el = document.createElement('p');
     el.className = 'aviso'; el.innerHTML = texto;
@@ -249,7 +251,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       const bono = t.refuerzos - Math.max(3, Math.floor(cuenta(E.humano) / 2));
       avisar(`<b>+${t.refuerzos}</b> ejércitos de refuerzo${bono ? `, ${bono} por regiones completas` : ''}`);
       if (E.turnos > 1) {
-        const texto = (perdidas.length ? `Mientras jugaban las otras Alianzas te conquistaron ${perdidas.length === 1 ? 'una localidad' : perdidas.length + ' localidades'}: ${perdidas.join(', ')}.` : 'Mientras jugaban las otras Alianzas no te conquistaron ninguna localidad.')
+        const texto = (perdidas.length ? `Mientras jugaban las otras Alianzas te conquistaron ${perdidas.length === 1 ? 'una localidad' : perdidas.length + ' localidades'}: ${algunas(perdidas)}.` : 'Mientras jugaban las otras Alianzas no te conquistaron ninguna localidad.')
           + ` Tenés ${cuenta(E.humano)} y recibís ${t.refuerzos} ejércitos.`
           + TODAS.filter(b => b !== E.humano && cuenta(b) >= META - 6).map(b => ` Ojo: ${ALIANZAS[b].corto} ya tiene ${cuenta(b)} de las ${META} localidades que hacen falta para ganar.`).join('')
           + TODAS.filter(b => b !== E.humano && cuenta(b) > 0 && cuenta(b) <= RESTO_DESTRUIR + 2).map(b => ` A ${ALIANZAS[b].corto} ${cuenta(b) === 1 ? 'le queda' : 'le quedan'} ${locs(cuenta(b))}: si la misión secreta de otra Alianza es dejarla con ${RESTO_DESTRUIR}, está por ganar.`).join('');
@@ -338,7 +340,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       }
       if (E.terminado) { E.iaJugando = false; mesa.pensar(a, false); actualizar(); return; }
       // el turno ajeno pasa rápido: al cerrar el ataque queda dicho qué se llevó
-      if (a !== E.humano && tomadas.length) avisar(`${E.nombres[a]}, de ${ALIANZAS[a].corto}, conquistó ${tomadas.length}: ${tomadas.join(', ')}`);
+      if (a !== E.humano && tomadas.length) avisar(`${E.nombres[a]}, de ${ALIANZAS[a].corto}, conquistó ${tomadas.length}: ${algunas(tomadas)}`);
       pasarFase();
     }
     for (const [, t] of iaReagrupar(a)) mesa.tocar(a, fichas[t].g.position);
@@ -998,11 +1000,11 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     renderer.setSize(r.width, r.height, false);
     camara.aspect = r.width / r.height; camara.updateProjectionMatrix();
   }
-  // al girar el teléfono o cambiar el ancho de la ventana se vuelve a la vista general, salvo con los dados en la bandeja
+  // al girar el teléfono o cambiar el ancho de la ventana se vuelve a la vista general
   let anchoPrevio = innerWidth;
   addEventListener('resize', () => {
-    marcada = -1; redimensionar(); actualizar(); encuadrar();
-    if (innerWidth !== anchoPrevio && !mesa.girarBandeja(VISTA)) verTodo(300);
+    marcada = -1; redimensionar(); actualizar();
+    if (innerWidth !== anchoPrevio) verTodo(300); else encuadrar();
     anchoPrevio = innerWidth;
   });
   redimensionar();
@@ -1158,7 +1160,11 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   $('#c-acercar').onclick = () => acercar(0.7);
   $('#c-alejar').onclick = () => acercar(1.4);
   // la barra de arriba y los cuadros cambian de alto con cada turno: primero se escriben y después se mide
-  function verTodo(dura) { actualizar(); encuadrar(); mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), dura); }
+  function verTodo(dura) {
+    actualizar(); encuadrar();
+    // con los dados en la mano hay que ver la bandeja, salvo que esté abierto el tutorial, que explica sobre el mapa
+    if (E.enTutorial || !mesa.volverABandeja(VISTA)) mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), dura);
+  }
   $('#c-general').onclick = () => verTodo(600);
   // la vista general se acerca lo más posible con el tablero entero entre la barra de arriba y la mesa de cartas;
   // quienes juegan quedan en los bordes y, si alguien tapa, mesa.js lo vuelve transparente

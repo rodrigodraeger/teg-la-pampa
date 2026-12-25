@@ -96,8 +96,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     const lejos = Math.max(1, 215 / (2 * Math.tan(camara.fov * Math.PI / 360) * camara.aspect * 204));
     return moverCamara(V(-10, 165, 120).multiplyScalar(lejos).add(V(BAN.x, Y, BAN.z)), V(BAN.x, Y, BAN.z), dura);
   }
-  // si se gira el teléfono con los dados en la mano se reencuadra la bandeja, y al terminar la cámara vuelve a la vista nueva
-  function girarBandeja(vista) {
+  // con una tirada en curso encuadra la bandeja de nuevo y deja anotado a dónde vuelve la cámara al terminar
+  function volverABandeja(vista) {
     if (!vuelta) return false;
     vuelta = { pos: vista.pos.clone(), mira: vista.mira.clone() };
     verBandeja(200);
@@ -935,7 +935,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   }
 
   return {
-    paso, tirarDados, girarBandeja, soltarCarta, efecto, tocar, crearBrazo, sumarBrazo, moverCamara,
+    paso, tirarDados, volverABandeja, soltarCarta, efecto, tocar, crearBrazo, sumarBrazo, moverCamara,
     gesto(a, tipo, ms = 2500) { const B = brazos.find(x => x.a === a); if (B) B.persona.gesto(tipo, ms); },
     pensar(a, si) { const B = brazos.find(x => x.a === a); if (B) B.persona.pensando = si; },
     get viento() { return viento; },
