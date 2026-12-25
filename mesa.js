@@ -70,6 +70,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   // ---------- cámara ----------
   let viaje = null;
   function moverCamara(pos, mira, dura) {
+    // el viaje que queda pisado se da por terminado: quien lo esperaba no se cuelga
+    if (viaje) viaje.listo();
     return new Promise(listo => { viaje = { p0: camara.position.clone(), m0: controles.target.clone(), pos, mira, t0: performance.now(), dura, listo }; });
   }
 
@@ -95,7 +97,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     limpiarDados();
     const guardado = { pos: camara.position.clone(), mira: controles.target.clone() };
     controles.enabled = false;
-    await moverCamara(V(BAN.x - 10, Y + 165, BAN.z + 120), V(BAN.x, Y, BAN.z), 450);
+    // en una pantalla angosta la cámara se aleja hasta que la bandeja entra de lado a lado
+    const lejos = Math.max(1, 215 / (2 * Math.tan(camara.fov * Math.PI / 360) * camara.aspect * 204));
+    await moverCamara(V(-10, 165, 120).multiplyScalar(lejos).add(V(BAN.x, Y, BAN.z)), V(BAN.x, Y, BAN.z), 450);
     const A = Array.from({ length: nA }, () => nuevoDado(true)), B = Array.from({ length: nB }, () => nuevoDado(false));
     const mios = defiende ? B : A, ajenos = defiende ? A : B;
     const altura = Y + 38;
@@ -111,7 +115,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     aviso.replaceChildren(Object.assign(document.createElement('b'), { textContent: rotulo }));
     aviso.classList.remove('oculto');
     if (manual) {
-      aviso.append(document.createElement('br'), defiende ? 'Arrastrá sobre la bandeja y soltá para defenderte. Barra espaciadora: tiro solo.' : 'Arrastrá sobre la bandeja y soltá para tirar. Barra espaciadora: tiro solo.');
+      const teclado = document.createElement('span'); teclado.className = 'solo-mouse'; teclado.textContent = ' Barra espaciadora: tiro solo.';
+      aviso.append(document.createElement('br'), defiende ? 'Arrastrá sobre la bandeja y soltá para defenderte.' : 'Arrastrá sobre la bandeja y soltá para tirar.', teclado);
       await new Promise(r => {
         soltar = r;
         const mov = ev => { const p = sobrePlano(ev, altura); if (p) { mano.copy(p); muestras.push([p.clone(), performance.now()]); if (muestras.length > 6) muestras.shift(); } };
@@ -177,9 +182,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     g.fillStyle = '#EFE7D6'; g.fillRect(0, 0, 360, 500);
     g.strokeStyle = '#1A140E'; g.lineWidth = 5; g.strokeRect(12, 12, 336, 476);
     g.lineWidth = 1.5; g.strokeRect(21, 21, 318, 458);
-    g.fillStyle = '#1A140E'; g.font = '700 34px "Vollkorn SC"'; g.textAlign = 'center';
+    g.fillStyle = '#1A140E'; g.font = '700 34px Cinzel'; g.textAlign = 'center';
     g.fillText(num, 180, 62);
-    g.fillRect(40, 72, 280, 1.5); g.fillRect(40, 216, 280, 1.5);
     g.save(); g.translate(30, 78); g.scale(3, 3); g.lineCap = g.lineJoin = 'round';
     for (const [m, d] of dibujo) {
       const p = new Path2D(d);
@@ -187,11 +191,12 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       else { g.strokeStyle = m === 'p' ? '#EFE7D6' : '#1A140E'; g.lineWidth = m === 'p' ? 3 : 1.6; g.stroke(p); }
     }
     g.restore();
-    g.fillStyle = '#1A140E'; g.font = '700 38px "Vollkorn SC"';
-    const titulo = renglones(g, nombre, 300, 2);
-    titulo.forEach((r, k) => g.fillText(r, 180, 262 + k * 42));
-    g.font = '400 25px "Vollkorn SC"';
-    renglones(g, texto, 290, 5).forEach((r, k) => g.fillText(r, 180, 262 + titulo.length * 42 + 6 + k * 31));
+    g.fillStyle = '#1A140E'; g.font = '700 32px Cinzel';
+    const titulo = renglones(g, nombre, 290, 2), pie = 262 + titulo.length * 38;
+    titulo.forEach((r, k) => g.fillText(r, 180, 262 + k * 38));
+    g.fillRect(40, 226, 280, 2); g.fillRect(40, pie - 22, 280, 2);
+    g.font = '400 25px Vollkorn';
+    renglones(g, texto, 290, 5).forEach((r, k) => g.fillText(r, 180, pie + 14 + k * 30));
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }
@@ -210,7 +215,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     for (let k = -250; k < 250; k += 14) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 250, 250); g.moveTo(k + 250, 0); g.lineTo(k, 250); g.stroke(); }
     g.strokeStyle = '#EFE7D6'; g.lineWidth = 4; g.strokeRect(8, 8, 164, 234);
     g.fillStyle = '#2B2219'; g.fillRect(12, 106, 156, 38); g.lineWidth = 1.5; g.strokeRect(12, 106, 156, 38);
-    g.fillStyle = '#EFE7D6'; g.font = '700 22px "Vollkorn SC"'; g.textAlign = 'center'; g.fillText('TEG La Pampa', 90, 132);
+    g.fillStyle = '#EFE7D6'; g.font = '700 17px Cinzel'; g.textAlign = 'center'; g.fillText('TEG La Pampa', 90, 131);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 });
   })();
@@ -439,25 +444,27 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       });
     });
     const parte = (geo, m, pos, esc, padre) => { const b = new THREE.Mesh(geo, m); b.position.set(...pos); b.scale.set(...esc); padre.add(b); return b; };
-    // lo que va en la muñeca: con la manga baja queda entre el puño y la mano; arremangada, sobre el antebrazo antes de la mano
-    const B = BRAZO.B, arr = estilo.puno === 'arremangada', za = arr ? B - 2.8 : B + 0.6, rx = arr ? 4.12 : 4.33, ry = arr ? 2.87 : 2.96;
+    // lo que va en la muñeca: con la manga baja queda entre el puño y la mano, a media inclinación de las dos para que ninguna lo tape;
+    // arremangada, sobre el antebrazo antes de la mano
+    const B = BRAZO.B, arr = estilo.puno === 'arremangada', za = arr ? B - 2.8 : 0.4, rx = arr ? 4.12 : 4.33, ry = arr ? 2.87 : 3.2;
+    const correa = arr ? inf : new THREE.Group(); g.add(correa);
     if (estilo.accesorio === 'reloj') {
-      parte(new THREE.TorusGeometry(1, 0.17, 8, 28), new THREE.MeshStandardMaterial({ color: '#3A2618', roughness: 0.8 }), [0, 0, za], [rx, ry, 3.8], inf);
-      parte(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.8, roughness: 0.3 }), [0, ry + 0.25, za], [2.0, 0.9, 2.0], inf);
-      parte(recto, new THREE.MeshStandardMaterial({ color: '#EFE7D6', roughness: 0.4 }), [0, ry + 0.72, za], [1.65, 0.1, 1.65], inf);
+      parte(new THREE.TorusGeometry(1, 0.17, 8, 28), new THREE.MeshStandardMaterial({ color: '#3A2618', roughness: 0.8 }), [0, 0, za], [rx, ry, 3.8], correa);
+      parte(recto, new THREE.MeshStandardMaterial({ color: '#8C8579', metalness: 0.8, roughness: 0.3 }), [0, ry + 0.25, za], [2.0, 0.9, 2.0], correa);
+      parte(recto, new THREE.MeshStandardMaterial({ color: '#EFE7D6', roughness: 0.4 }), [0, ry + 0.72, za], [1.65, 0.1, 1.65], correa);
       const aguja = new THREE.MeshStandardMaterial({ color: '#1A140E' });
-      parte(cubo, aguja, [0, ry + 0.82, za + 0.55], [0.18, 0.08, 1.1], inf);
-      parte(cubo, aguja, [s * 0.4, ry + 0.82, za], [0.8, 0.08, 0.18], inf);
+      parte(cubo, aguja, [0, ry + 0.82, za + 0.55], [0.18, 0.08, 1.1], correa);
+      parte(cubo, aguja, [s * 0.4, ry + 0.82, za], [0.8, 0.08, 0.18], correa);
     }
     if (estilo.accesorio === 'pulsera') {
-      parte(new THREE.TorusGeometry(1, 0.13, 8, 28), new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 0.9 }), [0, 0, za - 0.45], [rx, ry, 4], inf);
-      parte(new THREE.TorusGeometry(1, 0.11, 8, 28), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }), [0, 0, za + 0.45], [rx - 0.05, ry - 0.05, 4], inf);
-      parte(bola, new THREE.MeshStandardMaterial({ color: '#B9B4A8', metalness: 0.8, roughness: 0.35 }), [0, ry + 0.25, za], [0.7, 0.7, 0.7], inf);
+      parte(new THREE.TorusGeometry(1, 0.13, 8, 28), new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 0.9 }), [0, 0, za - 0.45], [rx, ry, 4], correa);
+      parte(new THREE.TorusGeometry(1, 0.11, 8, 28), new THREE.MeshStandardMaterial({ color: '#2B2219', roughness: 0.9 }), [0, 0, za + 0.45], [rx - 0.05, ry - 0.05, 4], correa);
+      parte(bola, new THREE.MeshStandardMaterial({ color: '#B9B4A8', metalness: 0.8, roughness: 0.35 }), [0, ry + 0.25, za], [0.7, 0.7, 0.7], correa);
     }
     // el anillo va en el anular y se dobla con el dedo
     if (estilo.accesorio === 'anillo') parte(new THREE.TorusGeometry(1, 0.2, 8, 18), new THREE.MeshStandardMaterial({ color: '#B89B5E', metalness: 0.8, roughness: 0.25 }), [0, 0, 1.8], [1.62, 1.42, 1.4], dedos[2][0]);
     const k = estilo.escala || 1, A = BRAZO.A * k, L = B * k;
-    [sup, inf, mano].forEach(o => o.scale.setScalar(k));
+    [sup, inf, mano, correa].forEach(o => o.scale.setScalar(k));
     let cerrada = 0, plana = 0, ladoAntes = null;
     const arriba = V(0, 1, 0);
     return {
@@ -498,6 +505,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
         const my = V(0, 1, 0).applyQuaternion(mano.quaternion), mz = V(0, 0, 1).applyQuaternion(mano.quaternion);
         const yi = my.addScaledVector(mz, -Math.max(0, zi.dot(arriba))); yi.addScaledVector(zi, -yi.dot(zi)).normalize();
         inf.position.copy(pc); eje(inf, zi, yi.clone().cross(zi), yi);
+        if (!arr) { correa.position.copy(muneca); correa.quaternion.slerpQuaternions(inf.quaternion, mano.quaternion, 0.5); }
         cerrada += ((cerrar ? 1 : 0) - cerrada) * 0.25;
         juntas.forEach(j => { j.piv.rotation.x = j.reposo * (1 - 0.65 * plana) + cerrada * j.cierre; });
       },
@@ -542,9 +550,9 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     const modelo = window.PERSONAS3D && e.nombre && window.PERSONAS3D[e.nombre.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()];
     const mats = modelo && { ropa, piel, pelo, tinta,
       banda: new THREE.MeshStandardMaterial({ color: e.sombrero === 'sombrero' ? '#B9A27A' : e.manga, roughness: 0.9 }),
-      poncho: new THREE.MeshStandardMaterial({ color: e.poncho, roughness: 0.95 }),
-      guarda: new THREE.MeshStandardMaterial({ map: guarda(e.poncho, claro(e.poncho || '#000000') ? '#2B2219' : '#EDE6D6', 8), roughness: 0.95 }),
-      panuelo: new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }) };
+      poncho: e.poncho && new THREE.MeshStandardMaterial({ color: e.poncho, roughness: 0.95 }),
+      guarda: e.poncho && new THREE.MeshStandardMaterial({ map: guarda(e.poncho, claro(e.poncho) ? '#2B2219' : '#EDE6D6', 8), roughness: 0.95 }),
+      panuelo: e.panuelo && new THREE.MeshStandardMaterial({ color: e.panuelo, roughness: 0.9 }) };
     // torso de abajo hacia arriba: cintura, pecho, hombros que bajan hacia el cuello
     let torso;
     if (modelo) torso = armar(modelo.cuerpo, cadera, mats).ropa;
@@ -753,24 +761,23 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     s.scale.set(26 + alto * 0.35, 1, 22 + alto * 0.3);
     s.material.opacity = 0.55 * Math.max(0, 1 - alto / 140);
   }
-  // quien queda entre la cámara y el tablero se vuelve casi transparente; cada persona lleva sus propios materiales para eso
-  const ESQ = [V(borde.x0, Y, borde.z0), V(borde.x1, Y, borde.z0), V(borde.x0, Y, borde.z1), V(borde.x1, Y, borde.z1)];
-  function cajaTablero() {
-    const ps = ESQ.map(p => p.clone().project(camara));
-    return { x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) };
-  }
-  function velar(B, caja, dt) {
-    const P = B.persona, lejos = camara.position.distanceTo(controles.target);
-    const tapa = [P.pecho, P.tope, P.apoyoDer, P.apoyoIzq].some(o => {
-      const w = o.getWorldPosition(V(0, 0, 0)), q = w.clone().project(camara);
-      return q.z < 1 && q.x > Math.min(-1, caja.x0) && q.x < Math.max(1, caja.x1) && q.y > Math.min(-1, caja.y0) && q.y < Math.max(1, caja.y1) && camara.position.distanceTo(w) < lejos;
+  // quien queda entre la cámara y el tablero, o la bandeja, se vuelve casi transparente: se mira en qué punto de la mesa cae lo que tapa.
+  // cada persona lleva sus propios materiales para eso
+  function velar(B, dt) {
+    const P = B.persona, c = camara.position;
+    // la cabeza cuenta con el ala del sombrero (32), y quien ya se veló espera a correrse un poco más: sin eso, en el límite titila
+    const tapa = [[P.pecho, 0], [P.hombroDer, 0], [P.hombroIzq, 0], [P.tope, 32]].some(([o, ala]) => {
+      const w = o.getWorldPosition(V(0, 0, 0)), k = (c.y - Y) / (c.y - w.y), x = c.x + (w.x - c.x) * k, z = c.z + (w.z - c.z) * k;
+      const m = (ala + (B.velo < 0.5 ? 6 : 0)) * P.grupo.scale.x * k;
+      return k > 1 && (x > borde.x0 - m && x < borde.x1 + m && z > borde.z0 - m && z < borde.z1 + m || Math.abs(x - BAN.x) < BAN.w / 2 + m && Math.abs(z - BAN.z) < BAN.l / 2 + m);
     });
-    B.velo += ((tapa ? 0.1 : 1) - B.velo) * (1 - Math.exp(-dt * 6));    if (!B.mallas) {
+    B.velo += ((tapa ? 0.1 : 1) - B.velo) * (1 - Math.exp(-dt * 6));
+    if (!B.mallas) {
+      // translúcidos desde el arranque: three arma otro programa para lo opaco y no lo cambia si después se vela
       B.mallas = [];
-      [P.grupo, B.der.grupo, B.izq && B.izq.grupo, B.vara, B.silla].forEach(o => o && o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); B.mallas.push(m); } }));
+      [P.grupo, B.der.grupo, B.izq && B.izq.grupo, B.vara, B.silla].forEach(o => o && o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.transparent = true; B.mallas.push(m); } }));
     }
-    const ve = B.velo < 0.99;
-    B.mallas.forEach(m => { m.material.transparent = ve; m.material.opacity = B.velo; m.material.depthWrite = !ve; });
+    B.mallas.forEach(m => { m.material.opacity = B.velo; m.material.depthWrite = B.velo > 0.99; });
   }
   const suave = k => k * k * (3 - 2 * k);
   const tramo = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -833,7 +840,6 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       if (k >= 1) { const l = viaje.listo; viaje = null; l(); }
     }
 
-    const caja = cajaTablero();
     brazos.forEach(B => {
       B.vara.visible = false;
       if (B.silla) { const g = B.persona.grupo; B.silla.position.set(g.position.x, Y - HUNDIDA * ESCALA, g.position.z); B.silla.rotation.y = g.rotation.y; B.silla.scale.setScalar(ESCALA); }
@@ -887,7 +893,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
           else if (!B.ritual) P.mate.position.copy(P.mate.reposo);
         }
       }
-      if (B.asiento !== 'sur') velar(B, caja, dt);
+      if (B.asiento !== 'sur') velar(B, dt);
     });
 
     // la neblina se mide desde donde está la cámara: con la vista general más lejos, tapaba el tablero entero

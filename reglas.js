@@ -25,7 +25,7 @@ function crearReglas(D, azar) {
   const E = {
     dueno: new Array(NL).fill(-1), tropas: new Array(NL).fill(0), ronda: 0, actual: 0, humano: 0,
     fase: 'refuerzos', porColocar: 0, sel: -1, disp: null, carta: 'calma', mazo: [], objetivos: [],
-    eliminadoPor: TODAS.map(() => -1), turnos: 0, aviso: '', terminado: false, iaJugando: false, registro: [], ultimaTirada: null, nombres: TODAS.map(() => ''), golpes: 0, puestos: [], pases: [], mesa: [],
+    eliminadoPor: TODAS.map(() => -1), turnos: 0, terminado: false, iaJugando: false, registro: [], ultimaTirada: null, nombres: TODAS.map(() => ''), golpes: 0, puestos: [], pases: [], mesa: [],
     mano: TODAS.map(() => []), mazoPais: [], canjes: TODAS.map(() => 0), anexoEnTurno: false, pactos: {}, propuesto: new Set(),
     sinPacto: {}, primero: 0, ultima: false, reducidoPor: TODAS.map(() => -1),
   };
@@ -191,7 +191,6 @@ function crearReglas(D, azar) {
   // devuelve { sismo: quien gana } si el sismo cortó la partida, o { mezclado, ultima, replica } si salió carta
   function nuevaRonda() {
     E.ronda++;
-    E.aviso = '';
     const replica = E.ultima;
     if (E.ultima) {
       const orden = [...TODAS].sort((x, y) => cuenta(y) - cuenta(x) || ejercitos(y) - ejercitos(x));
