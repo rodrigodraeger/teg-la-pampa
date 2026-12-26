@@ -908,8 +908,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
       if (B.asiento !== 'sur') velar(B, dt);
     });
 
-    // la neblina se mide desde donde está la cámara: con la vista general más lejos, tapaba el tablero entero
-    if (escena.fog) { const d = camara.position.distanceTo(controles.target); escena.fog.near = d * 0.7; escena.fog.far = d * 2; }
+    // la neblina se mide desde donde está la cámara y arranca detrás del tablero: es la carta de las dos primeras rondas y no puede tapar a la gente ni el lugar
+    if (escena.fog) { const d = camara.position.distanceTo(controles.target); escena.fog.near = d * 0.9; escena.fog.far = d * 3.2; }
     viento = Math.max(0, viento - dt * 0.4);
     if (particulas.visible) {
       for (let k = 0; k < N; k++) {

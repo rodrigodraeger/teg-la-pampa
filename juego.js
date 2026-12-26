@@ -1498,7 +1498,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     { nombre: 'Hugo', alto: 0.97, anteojos: true, piel: '#C99B76', pelo: '#BDB6AA', cara: 'barba', cuello: 'poncho', poncho: '#6E2A2A', utileria: 'cuaderno', puno: 'liso', accesorio: 'reloj' },
     { nombre: 'Nélida', mujer: true, aros: true, alto: 0.94, piel: '#E8C4A0', pelo: '#8A6A45', peinado: 'trenza', cuello: 'poncho', poncho: '#4A3A2A', utileria: 'cuaderno', puno: 'arremangada', accesorio: 'pulsera' }];
   $('#eleccion').innerHTML = ALIANZAS.map((al, a) => `<button data-a="${a}" style="--c:${al.color}"><img src="${al.icono}" alt=""><span><b>${al.nombre.replace(al.corto, `<span>${al.corto}</span>`)}</b><small>${al.lema}</small><small>En el mapa: ${NOMBRE_SILUETA[a]} con trama de ${al.trama}.</small></span></button>`).join('');
-  $('#inicio .lore').textContent = `Cuentan que en las noches de pampero, cuando el viento no deja dormir, se arma una mesa y cuatro Alianzas de guardianes juegan a ver quién cuida La Pampa. En el tablero están las 80 localidades de la provincia, cada una con su pedazo de campo. Cada Alianza empieza con 15 y las otras 20 están libres: todavía no son de nadie. A vos te toca una Alianza y una misión secreta que nadie más conoce. Gana quien cumple su misión o junta ${META} localidades.`;
+  $('#meta').textContent = META;
   document.querySelectorAll('#eleccion button').forEach(b => {
     b.onclick = () => {
       sonar('aceptar');

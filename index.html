@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TEG La Pampa</title>
+<meta name="description" content="El TEG con las 80 localidades de La Pampa, en 3D. Elegí tu Alianza y cumplí tu misión secreta antes que las otras tres.">
+<meta name="theme-color" content="#2B2219">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rodrigodraeger.github.io/teg-la-pampa/">
+<meta property="og:title" content="TEG La Pampa">
+<meta property="og:description" content="Las 80 localidades de la provincia en un tablero 3D. Elegí tu Alianza y cumplí tu misión secreta antes que las otras tres.">
+<meta property="og:image" content="https://rodrigodraeger.github.io/teg-la-pampa/portada.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<link rel="icon" href="icono.png">
+<link rel="apple-touch-icon" href="icono.png">
 <link rel="stylesheet" href="lib/tipografia.css">
 <style>
 :root {
@@ -228,6 +239,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
 #guardada { margin-top: 16px; padding: 12px 0 0; border-top: 2px solid var(--yerba); max-width: 34em; }
 #guardada button, #final button { font-size: 15px; padding: 10px 18px; }
 .eleccion { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.eleccion p { grid-column: 1 / -1; margin: 0; }
 .eleccion button {
   display: flex; align-items: flex-start; gap: 14px; text-align: left; padding: 14px 14px 14px 12px; color: var(--texto);
   font-family: "Vollkorn", serif; font-weight: 400; font-size: 14px;
@@ -482,13 +494,13 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
   .mesa-abierta:has(#tutorial:not(.oculto)) #hud { visibility: hidden; }
 }
 </style>
-<script src="lib/motor.js"></script>
-<script src="data.js"></script>
-<script src="personas.js"></script>
-<script src="mesa.js"></script>
-<script src="habitacion.js"></script>
-<script src="reglas.js"></script>
-<script src="juego.js"></script>
+<script defer src="lib/motor.js"></script>
+<script defer src="data.js"></script>
+<script defer src="personas.js"></script>
+<script defer src="mesa.js"></script>
+<script defer src="habitacion.js"></script>
+<script defer src="reglas.js"></script>
+<script defer src="juego.js"></script>
 </head>
 <body>
 <div id="app">
@@ -577,12 +589,12 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
   <div id="inicio" class="capa">
     <div>
     <h1>TEG <span>La Pampa</span></h1>
-    <p class="lore"></p>
+    <p class="lore">Cuentan que en las noches de pampero, cuando el viento no deja dormir, se arma una mesa y cuatro Alianzas de guardianes juegan a ver quién cuida La Pampa. En el tablero están las 80 localidades de la provincia, cada una con su pedazo de campo. Cada Alianza empieza con 15 y las otras 20 están libres: todavía no son de nadie. A vos te toca una Alianza y una misión secreta que nadie más conoce. Gana quien cumple su misión o junta <span id="meta">40</span> localidades.</p>
     <div id="guardada" class="oculto"></div>
     </div>
     <div>
     <h2>Elegí tu Alianza</h2>
-    <div class="eleccion" id="eleccion"></div>
+    <div class="eleccion" id="eleccion"><p>Estamos armando la mesa y el tablero. Con datos del teléfono puede tardar un rato: mientras tanto, leé la leyenda.</p></div>
     <details class="armar">
     <summary>Tu mano en la mesa: piel, manga, puño y muñeca</summary>
     <div class="armado">
@@ -613,6 +625,13 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
   <div id="tutorial" class="capa oculto"></div>
   <div id="final" class="capa oculto" role="alertdialog" aria-live="assertive"></div>
 </div>
-<script>iniciar(THREE, OrbitControls, CANNON);</script>
+<script>
+addEventListener('DOMContentLoaded', async () => {
+  try { await iniciar(THREE, OrbitControls, CANNON); } catch (e) {
+    document.querySelector('#eleccion').innerHTML = '<p>No se pudo abrir el tablero. Puede ser que se haya cortado la conexión o que este navegador no tenga 3D.</p><button onclick="location.reload()"><b>Volver a cargar</b></button>';
+    throw e;
+  }
+});
+</script>
 </body>
 </html>
