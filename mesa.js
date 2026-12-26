@@ -387,7 +387,8 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   const rosado = hex => pielDe(new THREE.Color(hex).lerp(new THREE.Color('#B5544A'), 0.16));
   // el brazo viene de Blender (personas.js): manga, antebrazo, palma y cada falange en su propio marco. El izquierdo
   // es el derecho espejado: x al revés y los triángulos dados vuelta, así la luz y las caras siguen bien
-  const BRAZO = window.PERSONAS3D.brazo;
+  // Se arma con el primer brazo que se pide: personas.js llega después que el resto
+  let BRAZO = null, GEOS_BRAZO = null;
   // el brazo nunca se traba derecho: estirado del todo conserva el codo algo doblado
   const ESTIRA = 0.93;
   function geoBrazo({ p, n, i }, espejo, banda) {
@@ -419,7 +420,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
     geo.setIndex(idx);
     return geo;
   }
-  const GEOS_BRAZO = [false, true].map(espejo => {
+  const armarGeos = () => [false, true].map(espejo => {
     const parte = d => Object.fromEntries(Object.entries(d).map(([m, x]) => [m, geoBrazo(x, espejo, m === 'banda')]));
     const G = {};
     ['sup', 'inf_piel', 'inf_liso', 'inf_guarda', 'rollo', 'palma'].forEach(k => { G[k] = parte(BRAZO[k]); });
@@ -429,6 +430,7 @@ window.crearMesa = function (THREE, CANNON, { escena, camara, controles, lienzo,
   // marco de un tramo: z a lo largo del hueso y la otra dirección que diga ref
   const eje = (o, z, x, y) => { const m = new THREE.Matrix4().makeBasis(x, y, z); o.quaternion.setFromRotationMatrix(m); };
   function crearBrazo(estilo) {
+    if (!BRAZO) { BRAZO = window.PERSONAS3D.brazo; GEOS_BRAZO = armarGeos(); }
     const g = new THREE.Group(), G = GEOS_BRAZO[estilo.espejo ? 1 : 0], s = estilo.espejo ? -1 : 1;
     const piel = pielDe(estilo.piel);
     const M = {

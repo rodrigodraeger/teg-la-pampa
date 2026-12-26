@@ -458,6 +458,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
   // el punto de cada ejido más alejado de sus bordes: ahí van el nombre, la insignia y las piezas, para que no caigan
   // sobre un límite ni encima de la vecina, como pasaba con la cabecera
   const medida = document.createElement('canvas').getContext('2d');
+  const FRANJAS = []; // ancho de la franja de la Alianza contra el borde de cada ejido, según el lugar que haya
   const CENTROS = L.map((l, i) => {
     const anillos = l.a.map(an => an.map(aPix)), pts = l.a.flat();
     const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
@@ -473,13 +474,19 @@ async function iniciar(THREE, OrbitControls, CANNON) {
       }
       if (d > lejos) { lejos = d; mejor = pt; }
     }
+    FRANJAS[i] = Math.max(16, Math.min(30, lejos * 0.34));
     return mejor;
   });
 
   const base = nuevoLienzo(), bx = base.getContext('2d');
-  bx.filter = 'saturate(0.55) brightness(0.8) contrast(1.08)';
+  bx.filter = 'saturate(0.7) brightness(1.05) contrast(1.08)';
   bx.drawImage(sat, 0, 0);
   bx.filter = 'none';
+  // cada región tiene su suelo; lo que crece encima va en relieve, más abajo
+  const SUELO = { Oeste: '#B79C66', Caldenal: '#5F6A35', Salinas: '#B8A797', Centro: '#8A7F52', Este: '#8A9A52', Trigo: '#C9A64C', 'Ruta 188': '#7D7A3A', Comercial: '#94877A' };
+  bx.globalAlpha = 0.5;
+  L.forEach((l, i) => { bx.fillStyle = SUELO[l.r]; bx.fill(caminos[i]); });
+  bx.globalAlpha = 1;
   const fuera = nuevoLienzo(), fx = fuera.getContext('2d');
   fx.fillStyle = '#2B2219'; fx.fillRect(0, 0, CW, CH);
   fx.globalCompositeOperation = 'destination-out';
@@ -555,7 +562,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     return c;
   }
   const tex = nuevoLienzo(), tx = tex.getContext('2d');
-  const tramas = ALIANZAS.map((_, a) => tx.createPattern(trama(a), 'repeat'));
+  const tramas = ALIANZAS.map((_, a) => { const p = tx.createPattern(trama(a), 'repeat'); p.setTransform(new DOMMatrix([0.75, 0, 0, 0.75, 0, 0])); return p; });
   const textura = new THREE.CanvasTexture(tex);
   textura.flipY = false;
   textura.colorSpace = THREE.SRGBColorSpace;
@@ -566,12 +573,13 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     tx.drawImage(base, 0, 0);
     for (let i = 0; i < NL; i++) {
       const d = E.dueno[i];
-      if (d < 0) { tx.globalAlpha = 0.18; tx.fillStyle = '#9A8F80'; tx.fill(caminos[i]); continue; }
-      // como en los mapas políticos impresos: una franja de la trama bien marcada contra la frontera
-      // y adentro un lavado suave, para que el relieve se siga viendo
+      if (d < 0) continue;
+      // como en los mapas políticos impresos: la trama de la Alianza bien marcada contra la frontera, cerrada por una línea,
+      // y adentro apenas su color, para que se vea qué campo es
       tx.save(); tx.clip(caminos[i]);
-      tx.globalAlpha = 0.5; tx.fillStyle = tramas[d]; tx.fill(caminos[i]);
-      tx.globalAlpha = 0.9; tx.strokeStyle = tramas[d]; tx.lineWidth = 30; tx.stroke(caminos[i]);
+      tx.globalAlpha = 0.28; tx.fillStyle = ALIANZAS[d].color; tx.fill(caminos[i]);
+      tx.globalAlpha = 0.75; tx.strokeStyle = '#1A140E'; tx.lineWidth = FRANJAS[i] * 2 + 6; tx.stroke(caminos[i]);
+      tx.globalAlpha = 1; tx.strokeStyle = tramas[d]; tx.lineWidth = FRANJAS[i] * 2; tx.stroke(caminos[i]);
       tx.restore();
     }
     tx.globalAlpha = 0.9; tx.strokeStyle = '#1A140E'; tx.lineWidth = 1.5;
@@ -820,6 +828,53 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     g.scale.setScalar(1.4);
     return g;
   }
+  // el relieve dice de qué región es el campo sin leer nada, y por la forma, no solo por el color: médanos con jarilla en el
+  // Oeste, caldenes en el Caldenal, parvas de sal en Salinas, molinos con su tanque en el Centro, rollos en el Este, trigo,
+  // girasoles sobre la 188 y casas con silos en la Comercial. Siempre en el mismo lugar, sin pisar nombres, insignias ni franjas
+  {
+    const COPA = new THREE.IcosahedronGeometry(1, 1), PUNTA = new THREE.ConeGeometry(1, 1, 4), CANO = new THREE.CylinderGeometry(1, 1, 1, 8), CAJA = new THREE.BoxGeometry(1, 1, 1);
+    const en = (geo, color, p, e, r = [0, 0, 0]) => [geo, color, new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), new THREE.Vector3(...e))];
+    const girasol = (x, z, y) => [en(CANO, '#5B6B2C', [x, y / 2, z], [0.16, y, 0.16]), en(CANO, '#E2B32F', [x, y, z], [1, 0.22, 1], [0.35, 0, 0]), en(CANO, '#4A2E14', [x, y + 0.1, z + 0.05], [0.45, 0.24, 0.45], [0.35, 0, 0])];
+    const PAISAJE = {
+      // el médano va pintado en el suelo y en relieve, solo la jarilla
+      Oeste: { paso: 11, partes: [en(COPA, '#4F5C2A', [-2.4, 0.7, 2.6], [1.3, 1.2, 1.3]), en(COPA, '#66733A', [-0.4, 0.5, 3.3], [1, 0.9, 1])] },
+      Caldenal: { paso: 7.5, partes: [en(CANO, '#3E2C1C', [0, 1, 0], [0.42, 2, 0.42]), en(COPA, '#556329', [0, 2.7, 0], [2.6, 1.15, 2.6]), en(COPA, '#6E8038', [0.7, 3.4, 0.5], [1.5, 0.85, 1.5])] },
+      Salinas: { paso: 13, derecho: 0.4, partes: [en(PUNTA, '#F7F4EC', [0, 1.6, 0], [1.9, 3.2, 1.9]), en(PUNTA, '#F0EBE0', [2.4, 0.9, 0.7], [1.2, 1.8, 1.2]), en(PUNTA, '#F0EBE0', [-2.2, 0.8, 0.6], [1.1, 1.6, 1.1])] },
+      // la rueda del molino mira siempre a quien juega: de costado no se reconoce
+      Centro: { paso: 17, grande: 1.35, derecho: 0, partes: [en(PUNTA, '#5B5148', [0, 3.6, 0], [1.3, 7.2, 1.3]), ...Array.from({ length: 8 }, (_, k) => en(CAJA, '#F0EDE4', [1.45 * Math.cos(k * Math.PI / 4), 7.4 + 1.2 * Math.sin(k * Math.PI / 4), 0.9 - 0.8 * Math.sin(k * Math.PI / 4)], [1.9, 0.75, 0.12], [-0.6, 0, k * Math.PI / 4])), en(COPA, '#3B332B', [0, 7.4, 1], [0.5, 0.5, 0.5]), en(CANO, '#857C70', [4, 0.6, 1.4], [2.1, 1.2, 2.1]), en(CANO, '#4F7F92', [4, 1.22, 1.4], [1.75, 0.06, 1.75])] },
+      Este: { paso: 11, grande: 1.5, partes: [en(CANO, '#D2AE68', [0, 0.95, 0], [1, 1.6, 1], [0, 0, Math.PI / 2]), en(CANO, '#8F6D35', [0.82, 0.95, 0], [0.62, 0.06, 0.62], [0, 0, Math.PI / 2]), en(CANO, '#C39E58', [-2.3, 0.95, 2], [1, 1.6, 1], [0, 0.7, Math.PI / 2])] },
+      Trigo: { paso: 6.5, derecho: true, partes: [-2, 0, 2].flatMap(z => [-2.2, -0.75, 0.75, 2.2].map((x, k) => en(PUNTA, k % 2 ? '#E0BC5C' : '#CBA243', [x, 0.95, z], [0.62, 1.9, 0.5]))) },
+      'Ruta 188': { paso: 7.5, grande: 1.25, partes: [...girasol(-1.3, 0, 2), ...girasol(1.1, 0.7, 2.3), ...girasol(0, -1.5, 1.8)] },
+      Comercial: { paso: 10, grande: 1.35, derecho: true, partes: [en(CAJA, '#E4DCCB', [0, 0.8, 0], [2.4, 1.6, 2.4]), en(PUNTA, '#8C4A36', [0, 2.2, 0], [2, 1.3, 2], [0, Math.PI / 4, 0]), en(CANO, '#C6CACA', [2.6, 1.6, 0.4], [0.85, 3.2, 0.85]), en(PUNTA, '#8E9499', [2.6, 3.6, 0.4], [0.95, 0.9, 0.95])] },
+    };
+    let s = 11;
+    const azar = () => (s = s * 16807 % 2147483647) / 2147483647;
+    const lugares = Object.fromEntries(REG.map(R => [R.nombre, []]));
+    // lo que va pintado abajo de cada pieza: el médano con su lado de sol y su lado de sombra, la salina con su orilla, y si no, la sombra
+    const mancha = (color, alfa, d) => { bx.fillStyle = color; bx.globalAlpha = alfa; bx.fill(new Path2D(d)); };
+    const SUELOS = {
+      Oeste: () => { mancha('#E2C78E', 0.85, 'M-30 12Q-24 -18 4 -18Q30 -16 32 14Q18 -4 2 -4Q-16 -4 -30 12z'); mancha('#5E4727', 0.6, 'M-30 12Q-16 -4 2 -4Q18 -4 32 14Q16 6 2 6Q-14 6 -30 12z'); },
+      Salinas: () => { mancha('#54443A', 0.6, 'M-32 2Q-28 -18 -4 -16Q28 -20 32 0Q30 20 2 18Q-28 20 -32 2z'); mancha('#EBD6CF', 0.95, 'M-27 2Q-23 -13 -3 -12Q23 -15 27 0Q25 14 2 13Q-23 15 -27 2z'); },
+    };
+    const sombra = () => mancha('#1A140E', 0.3, 'M-8 5a13 10 0 1 0 26 0a13 10 0 1 0 -26 0z');
+    L.forEach((l, i) => {
+      const { paso, derecho, grande = 1 } = PAISAJE[l.r], ps = l.a.flat(), xs = ps.map(p => lonAx(p[0])), zs = ps.map(p => latAz(p[1])), giro = azar() * Math.PI;
+      medida.lineWidth = FRANJAS[i] * 2 + 16;
+      for (let x = Math.min(...xs) + paso / 2; x < Math.max(...xs); x += paso) for (let z = Math.min(...zs) + paso / 2; z < Math.max(...zs); z += paso) {
+        const px = x + (azar() - 0.5) * paso * 0.7, pz = z + (azar() - 0.5) * paso * 0.7, [u, v] = aPix([axLon(px), azLat(pz)]);
+        if (!medida.isPointInPath(caminos[i], u, v) || medida.isPointInStroke(caminos[i], u, v)) continue;
+        if (Math.hypot(px - fichas[i].x0, pz - fichas[i].g.position.z) < 9 || puestos.some(c => Math.abs(c[0] - u) < c[2] + 12 && Math.abs(c[1] - v) < c[3] + 16)) continue;
+        const e = grande * (0.85 + azar() * 0.35);
+        lugares[l.r].push(new THREE.Matrix4().compose(new THREE.Vector3(px, alturaEn(px, pz) - 0.15, pz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), derecho === true ? giro : derecho ?? azar() * Math.PI * 2), new THREE.Vector3(e, e, e)));
+        bx.save(); bx.translate(u, v); bx.scale(e, e); (SUELOS[l.r] || sombra)(); bx.restore();
+      }
+    });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+    for (const r in lugares) {
+      const m = new THREE.InstancedMesh(fundir(PAISAJE[r].partes), mat, lugares[r].length);
+      lugares[r].forEach((M, k) => m.setMatrixAt(k, M)); escena.add(m);
+    }
+  }
   // dónde podés jugar: un aro que late donde podés poner o desde donde salir, cortado si desde ahí no se puede atacar; una flecha que baja sobre cada blanco
   const luz = op => new THREE.MeshBasicMaterial({ color: '#F2F5D8', transparent: true, opacity: op, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
   const matAro = luz(0.75);
@@ -963,6 +1018,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const de = d => d === E.humano ? 'vos' : nombreDe(d);
     el.innerHTML = `<p><b>${L[u.o].n}</b> (${de(u.a)}) ataca a <b>${L[u.t].n}</b> (${de(previo)})</p>`
       + fila('Ataque', u.A, (v, k) => k < n && v <= u.B[k]) + fila('Defensa', u.B, (v, k) => k < n && v < u.A[k]) + '<p class="res"></p>';
+    if (u.a === E.humano) $('#anuncio').classList.add('oculto'); // ya estás atacando: el resultado vale más que el cartel del turno
     el.classList.remove('oculto');
     clearInterval(giroDados); clearTimeout(ocultarTirada);
     let k = 0;
@@ -1148,11 +1204,11 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const centro = lugares.reduce((c, p) => c.add(p), new THREE.Vector3()).divideScalar(lugares.length);
     const radio = Math.max(...lugares.map(p => p.distanceTo(centro)));
     const alto = lienzo.clientHeight, techo = $('#hud').offsetHeight, columna = anchoColumna();
-    const cuadro = $(columna ? '#abajo' : E.enTutorial ? '#tutorial' : '#lado').getBoundingClientRect(), piso = cuadro.height ? cuadro.top : alto;
-    const largo = Math.max(320, radio * 3.2 * alto / (piso - techo), radio * 4.2 * alto / (lienzo.clientWidth - columna));
+    const cuadro = $(columna ? '#abajo' : E.enTutorial ? '#tutorial' : '#lado').getBoundingClientRect(), piso = cuadro.height && !izquierda ? cuadro.top : alto;
+    const largo = Math.max(320, radio * 3.2 * alto / (piso - techo), radio * 4.2 * alto / (lienzo.clientWidth - columna - izquierda));
     if (largo > VISTA.pos.distanceTo(VISTA.mira)) { verTodo(dura); return; }
     const px = 2 * Math.tan(camara.fov * Math.PI / 360) / alto * largo, adelante = dir.clone().setY(0).normalize().negate();
-    centro.addScaledVector(adelante.clone().cross(ARRIBA), columna / 2 * px).addScaledVector(adelante, (techo + piso - alto) / 2 * px / Math.max(0.35, dir.y));
+    centro.addScaledVector(adelante.clone().cross(ARRIBA), (columna - izquierda) / 2 * px).addScaledVector(adelante, (techo + piso - alto) / 2 * px / Math.max(0.35, dir.y));
     mesa.moverCamara(centro.clone().addScaledVector(dir, largo), centro, dura);
   }
   // con los dados en la bandeja la cámara es de la tirada
@@ -1166,22 +1222,44 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     if (E.enTutorial || !mesa.volverABandeja(VISTA)) mesa.moverCamara(VISTA.pos.clone(), VISTA.mira.clone(), dura);
   }
   $('#c-general').onclick = () => verTodo(600);
-  // la vista general se acerca lo más posible con el tablero entero entre la barra de arriba y la mesa de cartas;
-  // quienes juegan quedan en los bordes y, si alguien tapa, mesa.js lo vuelve transparente
+  // la vista general se acerca lo más posible con la provincia entera a la vista: la madera vacía de alrededor puede quedar tapada.
+  // Quienes juegan quedan en los bordes y, si alguien tapa, mesa.js lo vuelve transparente
   const DIR_VISTA = VISTA.pos.clone().sub(VISTA.mira).normalize();
-  const ESQUINAS = [[T.x[0], T.z[0]], [T.x[nx - 1], T.z[0]], [T.x[0], T.z[ny - 1]], [T.x[nx - 1], T.z[ny - 1]]].map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const orillas = L.flatMap(l => l.a.flat()).map(([lon, lat]) => new THREE.Vector3(lonAx(lon), 0, latAz(lat)));
+  const CONTORNO = Array.from({ length: 20 }, (_, k) => {
+    const c = Math.cos(k * Math.PI / 10), s = Math.sin(k * Math.PI / 10);
+    return orillas.reduce((m, p) => p.x * c + p.z * s > m.x * c + m.z * s ? p : m);
+  });
   const MIRA_BASE = VISTA.mira.clone(), ADELANTE = DIR_VISTA.clone().setY(0).normalize().negate(), COSTADO = ADELANTE.clone().cross(ARRIBA);
   // lo que ocupa la columna de la derecha; con el teléfono parado va abajo y no ocupa ancho
   const parado = matchMedia('(max-width: 820px) and (min-height: 501px)');
   const anchoColumna = () => parado.matches ? 0 : innerHeight <= 500 ? 252 : 320;
-  // en ventanas bajas los naipes asoman apenas hasta que se levantan: cuenta lo que se ve
-  const altoNaipes = () => { const r = $('#abajo').getBoundingClientRect(); return r.height && lienzo.clientHeight - r.top; };
+  // cuando los naipes asoman (--asoma), cuenta lo que se ve en reposo, aunque justo tengan el puntero encima
+  const altoNaipes = () => { const n = $('#abajo'); return n.offsetHeight && (parseInt(getComputedStyle(n).getPropertyValue('--asoma')) || n.offsetHeight); };
+  // hasta dónde llegan los naipes, si el tablero va al lado; 0 si va arriba
+  let izquierda = 0;
   function encuadrar() {
-    const r = lienzo.getBoundingClientRect(), techo = $('#hud').offsetHeight + 12, columna = anchoColumna();
+    const r = lienzo.getBoundingClientRect(), techo = $('#hud').offsetHeight + 12, columna = anchoColumna(), app = $('#app').classList;
+    app.remove('naipes-al-lado'); izquierda = 0;
     // en el teléfono el cuadro de qué hacer va abajo y tapa: el tablero se encuadra por encima, sin bajar de la mitad de la pantalla
     const cuadro = $('#lado').getBoundingClientRect();
     const piso = columna ? r.height - altoNaipes() : cuadro.height ? Math.max(cuadro.top - 6, r.height * 0.5) : r.height * 0.6;
     const libre = r.width - (columna || 12);
+    let vista = ajustar(r, 10, libre, techo, piso);
+    // en una ventana ancha entra más grande al lado de los naipes que arriba, y los naipes quedan enteros
+    if (r.width > 1100 && r.height > 560 && $('#abajo').offsetHeight) {
+      app.add('naipes-al-lado');
+      const tope = Math.max(...[...document.querySelectorAll('#abajo .naipe')].map(n => n.getBoundingClientRect().right));
+      const alLado = ajustar(r, tope + 12, libre, techo, r.height - 12);
+      if (alLado.largo < vista.largo) { vista = alLado; izquierda = tope; } else app.remove('naipes-al-lado');
+    }
+    VISTA.mira.copy(vista.mira);
+    VISTA.pos.copy(vista.mira).addScaledVector(DIR_VISTA, vista.largo);
+    controles.maxDistance = Math.max(1100, vista.largo * 1.15);
+    apoyar();
+  }
+  // la distancia más corta a la que la provincia entra entera en ese rectángulo de la pantalla, y a dónde hay que mirar
+  function ajustar(r, desde, libre, techo, piso) {
     const antes = camara.position.clone(), mira = new THREE.Vector3();
     const pantalla = p => { const q = p.clone().project(camara); return [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height]; };
     let corre = 0, lado = 0;
@@ -1193,28 +1271,33 @@ async function iniciar(THREE, OrbitControls, CANNON) {
         const m = (a + b) / 2;
         if (eje === 0) corre = m; else lado = m;
         poner(largo);
-        if (margen(ESQUINAS.map(pantalla)) > 0) a = m; else b = m;
+        if (margen(CONTORNO.map(pantalla)) > 0) a = m; else b = m;
       }
       if (eje === 0) corre = (a + b) / 2; else lado = (a + b) / 2;
     };
     const centrar = largo => {
       for (let n = 0; n < 2; n++) {
         balancear(largo, 0, ps => (piso - Math.max(...ps.map(p => p[1]))) - (Math.min(...ps.map(p => p[1])) - techo));
-        balancear(largo, 1, ps => (Math.min(...ps.map(p => p[0])) - 10) - (libre - Math.max(...ps.map(p => p[0]))));
+        balancear(largo, 1, ps => (Math.min(...ps.map(p => p[0])) - desde) - (libre - Math.max(...ps.map(p => p[0]))));
       }
       poner(largo);
     };
     const entra = largo => {
       centrar(largo);
-      return ESQUINAS.every(p => { const [x, y] = pantalla(p); return x > 10 && x < libre && y > techo && y < piso; });
+      return CONTORNO.every(p => { const [x, y] = pantalla(p); return x > desde && x < libre && y > techo && y < piso; });
     };
     let cerca = 300, lejos = 2400;
-    for (let k = 0; k < 16; k++) { const m = (cerca + lejos) / 2; if (entra(m)) lejos = m; else cerca = m; }
+    for (let k = 0; k < 14; k++) { const m = (cerca + lejos) / 2; if (entra(m)) lejos = m; else cerca = m; }
     centrar(lejos);
     camara.position.copy(antes); camara.lookAt(controles.target); camara.updateMatrixWorld();
-    VISTA.mira.copy(MIRA_BASE).addScaledVector(ADELANTE, corre).addScaledVector(COSTADO, lado);
-    VISTA.pos.copy(VISTA.mira).addScaledVector(DIR_VISTA, lejos);
-    controles.maxDistance = Math.max(1100, lejos * 1.15);
+    return { largo: lejos, mira };
+  }
+  // la barra y la mesa de abajo cambian de alto según la pantalla y lo que haya en juego: los cuadros se apoyan en ellas
+  function apoyar() {
+    $('#app').style.setProperty('--techo', $('#hud').offsetHeight + 8 + 'px');
+    $('#app').style.setProperty('--piso', altoNaipes() + 8 + 'px');
+    $('#app').style.setProperty('--lado', $('#lado').offsetHeight + 'px');
+    $('#app').style.setProperty('--izquierda', izquierda + 'px');
   }
   addEventListener('keydown', ev => {
     if (!controles.enabled || document.activeElement.matches('input, select, textarea') || ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -1349,7 +1432,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     const puedeCanjear = libre && E.fase === 'refuerzos' && trio(mano);
     $('#mision').innerHTML = empezada ? naipeMision(E.humano) : '';
     const cuantas = mano.length === 1 ? '1 tarjeta' : `${mano.length} tarjetas`;
-    $('#canje').innerHTML = !mano.length ? 'Sin tarjetas: conquistá una localidad en tu turno para sacar una.'
+    $('#canje').innerHTML = !mano.length ? 'Sin tarjetas: conquistá una localidad y sacás una.'
       : puedeCanjear ? `${cuantas}. Ya podés canjear tres. <button class="principal" id="b-canje">Canjear por ${valor} ejércitos</button>`
       : `${cuantas}. Tres iguales o tres distintas valen ${valor} ejércitos.`;
     $('#mano').style.setProperty('--n', mano.length);
@@ -1374,10 +1457,7 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     $('#pactos summary').textContent = conPacto.length ? `Pactos: ${conPacto.join(', ')}` : libre && otras.some(b => puedeProponer(b)) ? 'Pactos: podés proponer' : 'Pactos: ninguno';
     $('#lista-pactos').innerHTML = otras.map(b => `<p><span>${ALIANZAS[b].corto}: ${enPacto(E.humano, b) ? `hasta tu turno de la ronda ${E.pactos[clavePacto(E.humano, b)].fin}` : E.ronda < (E.sinPacto[b] || 0) ? `sin pacto, se puede proponer desde la ronda ${E.sinPacto[b]}` : 'sin pacto'}</span>${libre && puedeProponer(b) ? `<button data-pacto="${b}" aria-label="Proponer un pacto a ${ALIANZAS[b].corto}">Proponer</button>` : ''}</p>`).join('') + `<p class="sub">Un pacto es no atacarse durante ${RONDAS_PACTO} rondas.</p>`;
     document.querySelectorAll('[data-pacto]').forEach(b => { b.onclick = () => proponerPacto(+b.dataset.pacto); });
-    // la barra y la mesa de abajo cambian de alto según la pantalla y lo que haya en juego: los cuadros se apoyan en ellas
-    $('#app').style.setProperty('--techo', $('#hud').offsetHeight + 8 + 'px');
-    $('#app').style.setProperty('--piso', altoNaipes() + 8 + 'px');
-    $('#app').style.setProperty('--lado', $('#lado').offsetHeight + 'px');
+    apoyar();
 
     $('#regiones').innerHTML = '<table>' + REG.map(R => {
       const ds = [...new Set(R.locs.map(i => E.dueno[i]))];
@@ -1480,15 +1560,21 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     if (brazoPrevio) escenaPrevia.remove(brazoPrevio.grupo);
     brazoPrevio = mesa.crearBrazo(estiloElegido(0)); escenaPrevia.add(brazoPrevio.grupo);
   }
-  ['#b-piel', '#b-manga', '#b-puno', '#b-acc'].forEach(s => { $(s).onchange = armarPrevia; });
-  armarPrevia();
-  (function girarPrevia() {
+  // las personas pesan más que todo el resto del código: se piden recién ahora, el juego no las espera y se sientan cuando llegan
+  const personas = new Promise((ok, mal) => {
+    const s = document.createElement('script'); s.src = 'personas.js'; s.onload = ok;
+    s.onerror = () => mal(new Error('No se pudo bajar personas.js: se juega sin gente en la mesa'));
+    document.head.append(s);
+  });
+  ['#b-piel', '#b-manga', '#b-puno', '#b-acc'].forEach(s => { $(s).onchange = () => personas.then(armarPrevia); });
+  personas.then(() => { armarPrevia(); girarPrevia(); });
+  function girarPrevia() {
     if ($('#inicio').classList.contains('oculto')) return;
     requestAnimationFrame(girarPrevia);
     const t = performance.now() / 1000;
     brazoPrevio.poner(new THREE.Vector3(-60, 14, 30), new THREE.Vector3(8 + Math.sin(t) * 3, 0, Math.cos(t * 0.8) * 3), Math.sin(t * 1.6) > 0.3);
     previa.render(escenaPrevia, camPrevia);
-  })();
+  }
 
   // ---------- arranque ----------
   // quién juega por cada Alianza: siempre dos mujeres y dos varones, así en la mesa hay de las dos siempre
@@ -1519,8 +1605,10 @@ async function iniciar(THREE, OrbitControls, CANNON) {
     };
   });
   function sentar() {
-    E.mesa.forEach(({ a, estilo, asiento }) => mesa.sumarBrazo(a, estilo, asiento));
-    mesa.mostrarBrazos(opt('brazo'));
+    personas.then(() => {
+      E.mesa.forEach(({ a, estilo, asiento }) => mesa.sumarBrazo(a, estilo, asiento));
+      mesa.mostrarBrazos(opt('brazo'));
+    });
     verTodo(1100);
   }
 

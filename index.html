@@ -192,8 +192,8 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
 #anuncio { left: 50%; transform: translateX(-50%); width: min(440px, calc(100% - 16px)); padding: 14px 22px 16px; }
 #anuncio h1 { font-size: 32px; margin: 4px 0 8px; }
 #aviso-dados { left: 14px; max-width: 300px; border-top-color: var(--yerba); padding: 8px 14px; }
-/* al atacar otra vez, el aviso de tirar toma el lugar del resultado anterior */
-#app:has(#aviso-dados:not(.oculto)) #tirada,
+/* arriba del tablero entra un cartel por vez: el anuncio y el aviso de tirar toman el lugar del resultado anterior */
+#app:has(:is(#anuncio, #aviso-dados):not(.oculto)) #tirada,
 /* y ningún cartel tapa lo que espera una respuesta */
 #app:has(:is(#aviso-dados, #pasar):not(.oculto)) #anuncio { display: none; }
 #pasar { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); width: 300px; border-top-color: var(--yerba); padding: 14px 16px; }
@@ -321,10 +321,6 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
   /* los carteles del medio se centran en lo que deja libre la columna */
   #anuncio, #pasar { left: calc((100% - 324px) / 2); }
 }
-/* arriba del tablero entra un cartel por vez */
-@media (min-width: 821px) and (max-width: 1199px) {
-  #app:has(#anuncio:not(.oculto)) #tirada { display: none; }
-}
 @media (min-width: 821px) and (max-width: 1100px) and (max-height: 850px) {
   #pactos[open] + #cronica { display: none; }
 }
@@ -346,7 +342,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
 @media (max-height: 500px), (max-height: 700px) and (min-width: 821px) {
   /* se levantan con un toque o con el botón Cartas: bajos, el tablero gana la mitad de la ventana */
   .solo-chica { display: inline-block; }
-  #app:not(.mesa-abierta) #abajo { transform: translateY(calc(100% - 104px)); overflow: hidden; }
+  #app:not(.mesa-abierta, .naipes-al-lado) #abajo { --asoma: 104px; transform: translateY(calc(100% - var(--asoma))); overflow: hidden; }
   #app:not(.mesa-abierta) .naipe { cursor: pointer; }
   #acciones { font-size: 14px; }
   #acciones h2 { display: none; }
@@ -354,7 +350,6 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
   #pactos[open] + #cronica { display: none; }
   #tirada { right: 324px; }
   #avisos > :nth-last-child(n + 3) { display: none; }
-  #app:has(#anuncio:not(.oculto)) #tirada { display: none; }
   #inicio { padding-top: 3vh; }
   #inicio h1 { font-size: 60px; }
   #inicio h1::after, #final h1::after { margin: 12px 0 10px; }
@@ -363,7 +358,31 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
   #guardada button { padding: 7px 16px; }
   #final .emblema { width: 72px; height: 72px; margin-bottom: 8px; }
 }
+/* los avisos pasan por encima de los naipes, no del mapa ni de la barra de arriba */
+@media (min-width: 821px) and (min-height: 501px) {
+  #avisos { bottom: 10px; z-index: 1; }
+}
+/* en ventanas altas y con mouse asoman hasta el nombre y suben al acercar el puntero: el tablero se queda con ese alto */
+@media (min-width: 821px) and (min-height: 701px) and (hover: hover) {
+  #app:not(.mesa-abierta, .naipes-al-lado) #abajo { --asoma: 156px; }
+  #app:not(.mesa-abierta, .naipes-al-lado) #abajo:not(:hover, :has(:focus-visible)) { transform: translateY(calc(100% - var(--asoma))); }
+}
+/* en ventanas anchas el tablero va al lado de los naipes, que quedan enteros: la mano en su fila y abajo la carta de la ronda y la misión */
+.naipes-al-lado #abajo { right: auto; display: grid; grid-template-columns: auto auto; gap: 5px 12px; overflow: visible; }
+.naipes-al-lado .grupo { display: contents; }
+.naipes-al-lado .grupo > p { grid-row: 3; }
+.naipes-al-lado .naipes { grid-row: 4; }
+.naipes-al-lado #canje { grid-area: 1 / 1 / 2 / 3; }
+.naipes-al-lado #mano { grid-area: 2 / 1 / 3 / 3; }
+.naipes-al-lado :is(#canje, #mano) { justify-self: stretch; width: 0; min-width: 100%; }
+.naipes-al-lado #b-mesa { display: none; }
+/* los dados salen en la esquina del mapa donde no hay provincia */
+.naipes-al-lado #tirada { display: block; left: calc(var(--izquierda) + 10px); right: auto; width: 242px; min-width: 0; padding: 7px 12px; font-size: 14px; line-height: 1.3; }
+.naipes-al-lado #tirada .res { min-height: 0; margin: 2px 0 0; }
+.naipes-al-lado .dado { width: 30px; height: 30px; font-size: 19px; }
+.naipes-al-lado .rotulo { width: 58px; }
 @media (prefers-reduced-motion: no-preference) {
+  #abajo { transition: transform .16s ease-out; }
   .mesa-abierta .grupo { animation: levantar .16s ease-out; }
 }
 @keyframes levantar { from { transform: translateY(70px); } }
@@ -399,7 +418,9 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
   #anuncio { left: 8px; right: 340px; transform: none; width: auto; padding: 8px 14px; }
   #anuncio h1 { font-size: 24px; margin: 0 0 4px; }
   #pasar { left: calc((100% - 252px) / 2); }
-  #avisos { left: 8px; }
+  /* arriba a la izquierda el mapa no tiene provincia: ahí van los avisos, salvo que estén los dados */
+  #avisos { left: 8px; top: var(--techo, 102px); bottom: auto; width: 240px; }
+  #app:has(#tirada:not(.oculto)) #avisos { display: none; }
   #tutorial { right: 8px; width: 324px; padding: 10px 14px 0; }
   #tutorial .botones { gap: 5px; padding: 6px 0 10px; }
   #tutorial button { font-size: 12px; padding: 8px 6px; }
@@ -496,7 +517,6 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums
 </style>
 <script defer src="lib/motor.js"></script>
 <script defer src="data.js"></script>
-<script defer src="personas.js"></script>
 <script defer src="mesa.js"></script>
 <script defer src="habitacion.js"></script>
 <script defer src="reglas.js"></script>
